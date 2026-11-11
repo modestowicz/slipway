@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -13,6 +13,7 @@ export async function start(env = {}) {
     env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DB_PATH: path.join(dir, 'test.db'), ...env },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
+  child.on('exit', () => rmSync(dir, { recursive: true, force: true }));
   const base = await new Promise((resolve, reject) => {
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', text => {

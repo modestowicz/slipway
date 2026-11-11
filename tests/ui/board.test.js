@@ -16,7 +16,7 @@ before(async () => {
   const host = process.env.CHROME_CDP_HOST;
   if (!host || !DEV_SERVER_URL) throw new Error('CHROME_CDP_HOST and DEV_SERVER_URL must be set');
   // Chrome rejects DevTools requests whose Host header is a name other than localhost.
-  const { address } = await lookup(host);
+  const { address } = await lookup(host, { family: 4 }); // an IPv6 answer would need brackets, and Chrome listens on IPv4
   browser = await chromium.connectOverCDP(`http://${address}:${process.env.CHROME_CDP_PORT || 9222}`);
   // A temp DB keeps test data out of data/slipway.db; 0.0.0.0 so the published port reaches it.
   server = await start({ HOST: '0.0.0.0', PORT: '5173' });
@@ -81,7 +81,7 @@ test('a phase moves between columns by drag and by the status field', async () =
 
   await card('Schema').dragTo(column('In progress'));
   await column('In progress').locator('.card', { hasText: 'Schema' }).waitFor();
-  assert.doesNotMatch(await page.locator('.feature-head + *').innerText(), /false/); // a falsy child once rendered as text
+  assert.doesNotMatch(await page.getByRole('main').innerText(), /\bfalse\b/); // a falsy child once rendered as text
 
   await card('Schema').click();
   await page.getByLabel('Status').selectOption('done');
