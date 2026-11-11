@@ -91,6 +91,7 @@ async function move(id, status) {
     moving--;
   }
   render();
+  retry();
 }
 
 // --- Render ---
@@ -194,7 +195,7 @@ function renderCard(phase) {
       e.dataTransfer.setData('text/plain', String(phase.id));
       e.dataTransfer.effectAllowed = 'move';
     },
-    ondragend: () => { dragging = false; },
+    ondragend: () => { dragging = false; retry(); },
   },
   h('span', { class: 'position' }, `#${phase.position}`),
   h('strong', {}, phase.name),
@@ -347,7 +348,17 @@ $('edit-project').addEventListener('click', editProject);
 addEventListener('hashchange', load);
 
 // Refetch so agent changes appear, but never under an open form, a drag or a pending move, or in a hidden tab.
-const refresh = () => { if (!dragging && !moving && !dialog.open && !document.hidden) load(); };
+// The server pushes a change event on every write; the timer catches events skipped here or lost while reconnecting.
+// A refresh blocked that way is remembered and runs once the block ends.
+let missed = false;
+const refresh = () => {
+  missed = dragging || moving || dialog.open || document.hidden;
+  if (!missed) load();
+};
+const retry = () => { if (missed) refresh(); };
+api.onChange(refresh);
+dialog.addEventListener('close', retry);
+document.addEventListener('visibilitychange', retry);
 setInterval(refresh, 5000);
 addEventListener('focus', refresh);
 

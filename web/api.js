@@ -1,4 +1,4 @@
-// The only module that calls fetch. URLs are relative, so the page works from any origin that serves the API.
+// The only module that talks to the server. URLs are relative, so the page works from any origin that serves the API.
 
 async function request(method, url, body) {
   const res = await fetch(url, {
@@ -30,3 +30,15 @@ export const deleteFeature = (pid, fid) => request('DELETE', featureUrl(pid, fid
 export const createPhase = (pid, fid, body) => request('POST', `${featureUrl(pid, fid)}/phases`, body);
 export const updatePhase = (pid, fid, phid, body) => request('PATCH', phaseUrl(pid, fid, phid), body);
 export const deletePhase = (pid, fid, phid) => request('DELETE', phaseUrl(pid, fid, phid));
+
+// Calls back after every write to the API, by anyone, and on every (re)connect, since writes may have been missed meanwhile.
+// One tab per browser holds the stream and relays it to the others: Chrome allows 6 HTTP/1.1 connections per host,
+// and a stream per tab would use them all up and block new tabs. When that tab closes, its lock passes to another.
+export function onChange(callback) {
+  const channel = new BroadcastChannel('slipway-changes');
+  channel.onmessage = callback;
+  navigator.locks.request('slipway-events', () => new Promise(() => {
+    const source = new EventSource('/api/events');
+    source.onopen = source.onmessage = () => { channel.postMessage(null); callback(); };
+  }));
+}

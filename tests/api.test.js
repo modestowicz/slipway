@@ -245,3 +245,14 @@ test('a request for a non-local host name is rejected, so DNS rebinding fails', 
   assert.equal(await status('localhost:8000'), 200);
   assert.equal(await status('[::1]:8000'), 200);
 });
+
+test('a write sends a change event to open event streams', async () => {
+  const controller = new AbortController();
+  const res = await fetch(`${server.base}/api/events`, { signal: controller.signal });
+  assert.match(res.headers.get('content-type'), /^text\/event-stream/);
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  assert.equal((await reader.read()).value, ': connected\n\n');
+  await api(server.base, 'POST', '/api/projects', { name: 'events', path: '/r' });
+  assert.equal((await reader.read()).value, 'data: change\n\n');
+  controller.abort();
+});

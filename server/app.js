@@ -135,6 +135,16 @@ const routes = [
 
 const STATUS_BY_METHOD = { POST: 201, DELETE: 204 };
 
+// Open GET /api/events streams. Each gets a 'change' message after every successful write, so the UI refetches at once.
+const streams = new Set();
+
+function openStream(req, res) {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+  res.write(': connected\n\n'); // flushes the headers, so the client sees the stream open
+  streams.add(res);
+  req.on('close', () => streams.delete(res));
+}
+
 async function readJson(req) {
   // A cross-site form or no-cors fetch can only send simple content types, so this blocks CSRF.
   if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'Content-Type must be application/json');
@@ -149,11 +159,14 @@ async function readJson(req) {
 }
 
 async function handleApi(req, res, pathname) {
+  if (pathname === '/api/events' && req.method === 'GET') return openStream(req, res);
   for (const [method, pattern, handler] of routes) {
     const match = pattern.exec(pathname);
     if (!match || method !== req.method) continue;
     const body = method === 'POST' || method === 'PATCH' ? await readJson(req) : undefined;
     const result = handler(match.slice(1).map(Number), body);
+    // A stream that does not read is skipped: one pending change is enough, and its buffer must not grow without limit.
+    if (method !== 'GET') for (const stream of streams) if (!stream.writableNeedDrain) stream.write('data: change\n\n');
     return send(res, STATUS_BY_METHOD[method] ?? 200, result);
   }
   throw new HttpError(404, 'not found');

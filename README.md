@@ -52,7 +52,7 @@ Open `http://localhost:5173/`.
 - A new feature's path is filled from the project path and the feature name until you type your own.
 
 The selection lives in the URL hash (`#/projects/1/features/3`), so reload and links work.
-The board refetches every 5 seconds and on window focus, so agent changes show up. It skips the refetch while a form is open or a card is being dragged.
+The board refetches as soon as anyone writes through the API, so agent changes show up at once. One tab per browser holds the `/api/events` stream and relays it to the other tabs, so open tabs do not use up Chrome's 6 connections per host. The board also refetches every 5 seconds, on window focus and on reconnect, to catch changes it missed. While a form is open, a card is being dragged or the tab is hidden, it waits and refetches once that ends.
 
 ## Data model
 
@@ -80,6 +80,7 @@ Base URL: `http://localhost:5173/api`. Bodies are JSON. `POST` and `PATCH` must 
 | GET    | `/projects/{pid}/features/{fid}/phases` | |
 | POST   | `/projects/{pid}/features/{fid}/phases` | `{name, description?, position?, status?}` |
 | GET, PATCH, DELETE | `/projects/{pid}/features/{fid}/phases/{phid}` | PATCH: any of `{name, description, position, status}` |
+| GET    | `/events` | Server-sent events stream for the UI. Sends `data: change` after every successful `POST`, `PATCH` or `DELETE`. |
 
 Rules:
 

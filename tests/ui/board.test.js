@@ -133,3 +133,24 @@ test('a phase an agent adds shows up on refresh', async () => {
 
   await column('In progress').locator('.card', { hasText: 'From agent' }).waitFor();
 });
+
+test('an API change shows up without waiting for the poll', async () => {
+  await page.addInitScript(() => { window.setInterval = () => 0; }); // no poll, so only the pushed event can move the card
+  const { project, feature } = await openBoard([{ name: 'Remote' }]);
+  await card('Remote').waitFor();
+  const [phase] = await api('GET', `/api/projects/${project.id}/features/${feature.id}/phases`);
+  await api('PATCH', `/api/projects/${project.id}/features/${feature.id}/phases/${phase.id}`, { status: 'done' });
+  await column('Done').locator('.card', { hasText: 'Remote' }).waitFor({ timeout: 5000 });
+});
+
+test('an API change reaches a tab that gets it relayed from another tab', async () => {
+  await context.addInitScript(() => { window.setInterval = () => 0; });
+  const leader = await context.newPage(); // takes the lock, so the board below listens on the channel only
+  await leader.goto(DEV_SERVER_URL);
+  await leader.waitForFunction(() => navigator.locks.query().then(q => q.held.length > 0));
+  const { project, feature } = await openBoard([{ name: 'Relayed' }]);
+  await card('Relayed').waitFor();
+  const [phase] = await api('GET', `/api/projects/${project.id}/features/${feature.id}/phases`);
+  await api('PATCH', `/api/projects/${project.id}/features/${feature.id}/phases/${phase.id}`, { status: 'done' });
+  await column('Done').locator('.card', { hasText: 'Relayed' }).waitFor({ timeout: 5000 });
+});
