@@ -1,0 +1,130 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --text: #1d2330;
+  --muted: #667085;
+  --border: #d9dde5;
+  --accent: #2f6fde;
+  --danger: #c4372b;
+  --column: #eceff4;
+  font: 14px/1.4 system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15181e;
+    --panel: #1e222a;
+    --text: #e4e7ec;
+    --muted: #98a1b2;
+    --border: #353b47;
+    --accent: #6b9cf0;
+    --danger: #ef6b5f;
+    --column: #1a1d24;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+h1, h2, h3, p { margin: 0; }
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 10px;
+}
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.danger { color: var(--danger); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+header h1 { font-size: 18px; margin-right: 12px; }
+
+.banner {
+  margin: 8px 16px 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--danger);
+  color: #fff;
+}
+
+.layout { display: flex; min-height: calc(100vh - 54px); }
+
+aside {
+  width: 260px;
+  flex-shrink: 0;
+  padding: 12px;
+  border-right: 1px solid var(--border);
+}
+.sidebar-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.sidebar-head h2 { font-size: 15px; }
+.features { list-style: none; margin: 0; padding: 0; }
+.features li { border-radius: 6px; padding: 6px 8px; margin-bottom: 2px; }
+.features li.selected { background: var(--column); }
+.features a { display: block; color: inherit; text-decoration: none; }
+.features small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.features li button { margin-top: 6px; }
+
+main { flex: 1; min-width: 0; padding: 16px; }
+.feature-head { margin-bottom: 16px; }
+.feature-head code { color: var(--muted); }
+.feature-head p { margin-top: 6px; white-space: pre-wrap; }
+
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.column { background: var(--column); border-radius: 8px; padding: 10px; min-height: 200px; border: 2px solid transparent; }
+.column.over { border-color: var(--accent); }
+.column-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.column-head h3 { font-size: 14px; }
+.count { color: var(--muted); font-weight: normal; }
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  cursor: grab;
+}
+.card:hover { border-color: var(--accent); }
+.card .position { color: var(--muted); margin-right: 6px; }
+.card p { color: var(--muted); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.empty { text-align: center; padding: 32px 16px; color: var(--muted); }
+.empty button { margin-top: 10px; }
+
+dialog {
+  width: min(520px, calc(100vw - 32px));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  padding: 20px;
+}
+dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+dialog h2 { font-size: 17px; margin-bottom: 14px; }
+dialog label { display: block; margin-bottom: 12px; }
+dialog label span { display: block; margin-bottom: 4px; color: var(--muted); }
+dialog input, dialog select, dialog textarea { width: 100%; }
+.mono { font-family: ui-monospace, monospace; }
+.error { color: var(--danger); min-height: 1.4em; margin-bottom: 8px; }
+.actions { display: flex; gap: 8px; }
+.spacer { flex: 1; }
+
+@media (max-width: 760px) {
+  .layout { flex-direction: column; }
+  aside { width: auto; border-right: none; border-bottom: 1px solid var(--border); }
+  .board { grid-template-columns: 1fr; }
+}

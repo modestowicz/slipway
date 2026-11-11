@@ -59,6 +59,13 @@ test('a static path with a NUL byte is a client error', async () => {
   assert.equal(res.status, 400);
 });
 
+test('the web UI is served at /', async () => {
+  const res = await fetch(`${server.base}/`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /^text\/html/);
+  assert.match(await res.text(), /<script type="module" src="app.js">/);
+});
+
 test('position outside the safe integer range is rejected', async () => {
   const project = await api(server.base, 'POST', '/api/projects', { name: 'big', path: '/r' });
   const feature = await api(server.base, 'POST', `/api/projects/${project.body.id}/features`, { name: 'f', path: '/w' });

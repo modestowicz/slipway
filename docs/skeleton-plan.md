@@ -270,7 +270,7 @@ desktop/              # later: Tauri shell, not part of v1
    - Static files support `GET` and `HEAD`. A path ending in `/` serves `index.html`. `GET /` returns `404` until phase 3 adds `web/index.html`.
    - Checked by hand with `curl` against a temporary DB. Automated tests come in phase 2.
 2. **API tests** (done): CRUD for each resource, cascade delete, scoping (`404` for a feature from another project), validation (`400`, `409`), default `position`, ready line printed after bind.
-3. **Web UI**: selectors, board, drag and drop, forms, hash routing, polling.
+3. **Web UI** (done): selectors, board, drag and drop, forms, hash routing, polling.
 4. **Docs**: README with the run command, env vars and an agent-oriented API summary with `curl` examples.
 
 ## Risks and open questions
