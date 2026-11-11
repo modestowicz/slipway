@@ -45,7 +45,7 @@ Base URL: `http://localhost:5173/api`. Bodies are JSON. `POST` and `PATCH` must 
 | POST   | `/projects` | `{name, path, metadata?}` |
 | GET, PATCH, DELETE | `/projects/{pid}` | PATCH: any of `{name, path, metadata}` |
 | GET    | `/projects/{pid}/features` | |
-| POST   | `/projects/{pid}/features` | `{name, path, description?, metadata?}` |
+| POST   | `/projects/{pid}/features` | `{name, path, description, metadata?}` |
 | GET, PATCH, DELETE | `/projects/{pid}/features/{fid}` | PATCH: any of `{name, description, path, metadata}` |
 | GET    | `/projects/{pid}/features/{fid}/phases` | |
 | POST   | `/projects/{pid}/features/{fid}/phases` | `{name, description?, position?, status?}` |
@@ -109,5 +109,5 @@ curl -s -X POST localhost:5173/api/projects \
   -d '{"name": "editor", "path": "/repo/editor"}'
 curl -s -X POST localhost:5173/api/projects/1/features \
   -H 'Content-Type: application/json' \
-  -d '{"name": "layout-mode", "path": "/repo/worktrees/layout-mode", "metadata": {"branch": "feat/layout-mode"}}'
+  -d '{"name": "layout-mode", "path": "/repo/worktrees/layout-mode", "description": "Layout mode toggle", "metadata": {"branch": "feat/layout-mode"}}'
 ```

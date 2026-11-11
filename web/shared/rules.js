@@ -10,13 +10,13 @@ const status = v => STATUSES.includes(v) ? null : `must be one of: ${STATUSES.jo
 
 export const FIELDS = {
   project: { name: nonEmpty, path: nonEmpty, metadata: object },
-  feature: { name: nonEmpty, description: string, path: nonEmpty, metadata: object },
+  feature: { name: nonEmpty, description: nonEmpty, path: nonEmpty, metadata: object },
   phase: { name: nonEmpty, description: string, position: integer, status },
 };
 
 const REQUIRED = {
   project: ['name', 'path'],
-  feature: ['name', 'path'],
+  feature: ['name', 'path', 'description'],
   phase: ['name'],
 };
 

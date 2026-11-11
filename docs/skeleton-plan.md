@@ -116,7 +116,7 @@ Base path: `/api`. Request and response bodies are JSON (`Content-Type: applicat
 | Method | Path | Body | Result |
 |--------|------|------|--------|
 | GET    | `/api/projects/{pid}/features` | | List of features (without phases) |
-| POST   | `/api/projects/{pid}/features` | `{name, path, description?, metadata?}` | `201` + feature |
+| POST   | `/api/projects/{pid}/features` | `{name, path, description, metadata?}` | `201` + feature |
 | GET    | `/api/projects/{pid}/features/{fid}` | | Feature **with its phases** (agent read endpoint) |
 | PATCH  | `/api/projects/{pid}/features/{fid}` | any of `{name, description, path, metadata}` | Updated feature |
 | DELETE | `/api/projects/{pid}/features/{fid}` | | `204`. Cascades to its phases. |
@@ -159,7 +159,7 @@ The agent finds ids with `GET /api/projects` and `GET /api/projects/{pid}/featur
 The server is the trust boundary, so it validates every write. The rules live in `web/shared/rules.js`. The UI forms run the same rules for early feedback, but the server never trusts the UI's check:
 
 - `name` and `path` are non-empty strings after trimming.
-- `description` is a string.
+- `description` is a string; for features it is required and non-empty after trimming.
 - `metadata` is a JSON object, not an array or scalar.
 - `status` is one of `todo`, `inprogress`, `done`.
 - `position` is an integer.

@@ -45,7 +45,7 @@ test('the web UI is served at /', async () => {
 
 test('position outside the safe integer range is rejected', async () => {
   const project = await api(server.base, 'POST', '/api/projects', { name: 'big', path: '/r' });
-  const feature = await api(server.base, 'POST', `/api/projects/${project.body.id}/features`, { name: 'f', path: '/w' });
+  const feature = await api(server.base, 'POST', `/api/projects/${project.body.id}/features`, { name: 'f', path: '/w', description: 'd' });
   const res = await api(server.base, 'POST', `/api/projects/${project.body.id}/features/${feature.body.id}/phases`, { name: 'p', position: 2 ** 53 });
   assert.equal(res.status, 400);
 });
@@ -69,7 +69,7 @@ test('SIGINT exits even while a request is still open', async () => {
 async function seed(name) {
   const project = await api(server.base, 'POST', '/api/projects', { name, path: `/repo/${name}` });
   assert.equal(project.status, 201, `seed project ${name}`);
-  const feature = await api(server.base, 'POST', `/api/projects/${project.body.id}/features`, { name: 'f', path: `/wt/${name}` });
+  const feature = await api(server.base, 'POST', `/api/projects/${project.body.id}/features`, { name: 'f', path: `/wt/${name}`, description: 'd' });
   assert.equal(feature.status, 201, `seed feature ${name}`);
   const pid = project.body.id, fid = feature.body.id;
   return { pid, fid, P: `/api/projects/${pid}`, F: `/api/projects/${pid}/features/${fid}` };
@@ -165,7 +165,7 @@ test('deleting a feature cascades to its phases', async () => {
   const { P, F, fid } = await seed('fcascade');
   const phase = (await api(server.base, 'POST', `${F}/phases`, { name: 'p' })).body;
   assert.equal((await api(server.base, 'DELETE', F)).status, 204);
-  const g = (await api(server.base, 'POST', `${P}/features`, { name: 'g', path: '/w' })).body;
+  const g = (await api(server.base, 'POST', `${P}/features`, { name: 'g', path: '/w', description: 'd' })).body;
   assert.equal(g.id, fid);
   assert.equal((await api(server.base, 'GET', `${P}/features/${g.id}/phases/${phase.id}`)).status, 404);
 });
@@ -202,6 +202,8 @@ test('invalid bodies are rejected with 400', async () => {
     ['POST', '/api/projects', [1]],
     ['PATCH', P, { path: '' }],
     ['POST', `${P}/features`, { name: 'x', path: '/w', description: 1 }],
+    ['POST', `${P}/features`, { name: 'x', path: '/w' }],
+    ['POST', `${P}/features`, { name: 'x', path: '/w', description: '  ' }],
     ['POST', `${F}/phases`, { name: 'x', status: 'blocked' }],
     ['POST', `${F}/phases`, { name: 'x', position: 1.5 }],
     ['PATCH', F, { phases: [] }],
@@ -220,7 +222,7 @@ test('invalid bodies are rejected with 400', async () => {
 test('duplicate names are rejected with 409', async () => {
   const { P } = await seed('dup');
   assert.equal((await api(server.base, 'POST', '/api/projects', { name: 'dup', path: '/r' })).status, 409);
-  assert.equal((await api(server.base, 'POST', `${P}/features`, { name: 'f', path: '/w' })).status, 409);
+  assert.equal((await api(server.base, 'POST', `${P}/features`, { name: 'f', path: '/w', description: 'd' })).status, 409);
   const other = await seed('dup2');
   assert.equal((await api(server.base, 'PATCH', other.P, { name: 'dup' })).status, 409);
   // The same feature name is fine in another project.

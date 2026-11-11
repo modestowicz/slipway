@@ -3,10 +3,10 @@ import { STATUSES, validate } from './shared/rules.js';
 
 const LABELS = { todo: 'To do', inprogress: 'In progress', done: 'Done' };
 
-// Form fields per kind, in display order: [key, input type].
+// Form fields per kind, in display order: [key, input type]. required applies to new items only.
 const FORMS = {
-  project: { fields: [['name', 'text'], ['path', 'text'], ['metadata', 'json']], cascade: 'all its features and phases' },
-  feature: { fields: [['name', 'text'], ['path', 'text'], ['description', 'textarea'], ['metadata', 'json']], cascade: 'all its phases' },
+  project: { fields: [['name', 'text'], ['path', 'text'], ['metadata', 'json']], required: ['name', 'path'], cascade: 'all its features and phases' },
+  feature: { fields: [['name', 'text'], ['path', 'text'], ['description', 'textarea'], ['metadata', 'json']], required: ['name', 'path', 'description'], cascade: 'all its phases' },
   phase: { fields: [['name', 'text'], ['description', 'textarea'], ['position', 'number'], ['status', 'status']] },
 };
 
@@ -217,6 +217,7 @@ function openForm(kind, item, { save, remove, done }) {
     else if (type === 'number') input = h('input', { type: 'number', step: 1, value: value ?? '', ...(item ? { required: true } : { placeholder: 'auto' }) });
     else input = h('input', { type: 'text', value: value ?? '' });
     input.name = key;
+    input.required ||= !item && Boolean(FORMS[kind].required?.includes(key));
     return h('label', {}, h('span', {}, key[0].toUpperCase() + key.slice(1)), input);
   }));
   dialog.showModal();
@@ -240,13 +241,14 @@ function readForm(kind, item) {
       body[key] = raw;
     }
   }
-  const error = validate(kind, body, Boolean(item));
-  if (error) throw new Error(error);
   if (item) {
     for (const key of Object.keys(body)) {
       if (JSON.stringify(body[key]) === JSON.stringify(item[key])) delete body[key];
     }
   }
+  // Validate after dropping unchanged fields, so old data that breaks a newer rule stays editable.
+  const error = validate(kind, body, Boolean(item));
+  if (error) throw new Error(error);
   return body;
 }
 
@@ -300,6 +302,15 @@ function editProject() {
 function newFeature() {
   const pid = state.project.id;
   openForm('feature', null, { save: body => api.createFeature(pid, body), done: f => go(pid, f.id) });
+  // Fill the path from the name until the user types their own path.
+  const base = state.project.path.replace(/(?<=.)\/+$/, '');
+  const { name, path } = form.elements;
+  let auto = '';
+  name.addEventListener('input', () => {
+    if (path.value !== auto) return;
+    const slug = name.value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    path.value = auto = slug ? `${base}-${slug}` : '';
+  });
 }
 
 function editFeature() {

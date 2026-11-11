@@ -47,7 +47,7 @@ let seeds = 0;
 // Seeds a project with one feature through the API and opens its board.
 async function openBoard(phases = []) {
   const project = await api('POST', '/api/projects', { name: `Seeded ${++seeds}`, path: '/repo' });
-  const feature = await api('POST', `/api/projects/${project.id}/features`, { name: 'Login', path: '/repo-login' });
+  const feature = await api('POST', `/api/projects/${project.id}/features`, { name: 'Login', path: '/repo-login', description: 'Sign in' });
   for (const phase of phases) await api('POST', `/api/projects/${project.id}/features/${feature.id}/phases`, phase);
   await page.goto(`${DEV_SERVER_URL}/#/projects/${project.id}/features/${feature.id}`);
   return { project, feature };
@@ -90,6 +90,20 @@ test('a phase moves between columns by drag and by the status field', async () =
 
   const saved = await (await fetch(`${local}/api/projects/${project.id}/features/${feature.id}`)).json();
   assert.equal(saved.phases[0].status, 'done');
+});
+
+test('a new feature path follows its name until edited', async () => {
+  await openBoard();
+  await page.getByRole('main').getByRole('button', { name: 'New feature' }).click();
+  const path = page.getByLabel('Path', { exact: true });
+  await page.getByLabel('Name', { exact: true }).fill('New item: Ünicode & a very long tail');
+  assert.equal(await path.inputValue(), '/repo-new-item-unicode-a-very-long-tail');
+  await path.fill('/custom');
+  await page.getByLabel('Name', { exact: true }).fill('Other');
+  assert.equal(await path.inputValue(), '/custom');
+
+  await page.getByRole('button', { name: 'Save' }).click(); // blocked: description is required
+  assert.ok(await page.locator('#dialog').isVisible());
 });
 
 test('invalid metadata keeps the form open with an error', async () => {
