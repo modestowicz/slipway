@@ -80,3 +80,165 @@ test('SIGINT exits even while a request is still open', async () => {
   socket.destroy();
   assert.equal(result, 0);
 });
+
+// Creates a project and one feature under it. Names must be unique, because tests share one server.
+async function seed(name) {
+  const project = await api(server.base, 'POST', '/api/projects', { name, path: `/repo/${name}` });
+  assert.equal(project.status, 201, `seed project ${name}`);
+  const feature = await api(server.base, 'POST', `/api/projects/${project.body.id}/features`, { name: 'f', path: `/wt/${name}` });
+  assert.equal(feature.status, 201, `seed feature ${name}`);
+  const pid = project.body.id, fid = feature.body.id;
+  return { pid, fid, P: `/api/projects/${pid}`, F: `/api/projects/${pid}/features/${fid}` };
+}
+
+test('the ready line is printed after the socket is bound', async () => {
+  // A fresh server: the shared one has served requests before this test runs.
+  const { child, base } = await start();
+  try {
+    assert.equal((await fetch(`${base}/api/projects`)).status, 200);
+  } finally {
+    child.kill();
+  }
+});
+
+test('project CRUD', async () => {
+  const created = await api(server.base, 'POST', '/api/projects', { name: 'crud', path: '/r', metadata: { a: 1 } });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.body.metadata, { a: 1 });
+  const url = `/api/projects/${created.body.id}`;
+
+  assert.ok((await api(server.base, 'GET', '/api/projects')).body.some(p => p.id === created.body.id));
+  assert.equal((await api(server.base, 'GET', url)).body.name, 'crud');
+
+  const patched = await api(server.base, 'PATCH', url, { path: '/r2' });
+  assert.equal(patched.status, 200);
+  assert.equal(patched.body.path, '/r2');
+  assert.equal(patched.body.name, 'crud');
+
+  assert.equal((await api(server.base, 'DELETE', url)).status, 204);
+  assert.equal((await api(server.base, 'GET', url)).status, 404);
+});
+
+test('feature CRUD, and GET returns its phases', async () => {
+  const { P } = await seed('fcrud');
+  const created = await api(server.base, 'POST', `${P}/features`, { name: 'g', path: '/w', description: 'd', metadata: { b: 2 } });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.description, 'd');
+  const url = `${P}/features/${created.body.id}`;
+
+  const list = await api(server.base, 'GET', `${P}/features`);
+  assert.deepEqual(list.body.map(f => f.name), ['f', 'g']);
+  assert.equal(list.body[0].phases, undefined);
+
+  await api(server.base, 'POST', `${url}/phases`, { name: 'p' });
+  const got = await api(server.base, 'GET', url);
+  assert.deepEqual(got.body.metadata, { b: 2 });
+  assert.deepEqual(got.body.phases.map(p => p.name), ['p']);
+
+  const patched = await api(server.base, 'PATCH', url, { description: 'new', metadata: {} });
+  assert.equal(patched.body.description, 'new');
+  assert.deepEqual(patched.body.metadata, {});
+
+  assert.equal((await api(server.base, 'DELETE', url)).status, 204);
+  assert.equal((await api(server.base, 'GET', url)).status, 404);
+});
+
+test('phase CRUD with default position and sort order', async () => {
+  const { F } = await seed('phcrud');
+  const a = await api(server.base, 'POST', `${F}/phases`, { name: 'a' });
+  assert.equal(a.status, 201);
+  assert.equal(a.body.position, 1);
+  assert.equal(a.body.status, 'todo');
+  assert.equal((await api(server.base, 'POST', `${F}/phases`, { name: 'b', position: 10 })).body.position, 10);
+  assert.equal((await api(server.base, 'POST', `${F}/phases`, { name: 'c' })).body.position, 11);
+  await api(server.base, 'POST', `${F}/phases`, { name: 'd', position: 0, status: 'done' });
+
+  assert.deepEqual((await api(server.base, 'GET', `${F}/phases`)).body.map(p => p.name), ['d', 'a', 'b', 'c']);
+
+  const url = `${F}/phases/${a.body.id}`;
+  assert.equal((await api(server.base, 'GET', url)).body.name, 'a');
+  const patched = await api(server.base, 'PATCH', url, { status: 'inprogress', description: 'x' });
+  assert.equal(patched.body.status, 'inprogress');
+  assert.equal(patched.body.description, 'x');
+
+  assert.equal((await api(server.base, 'DELETE', url)).status, 204);
+  assert.equal((await api(server.base, 'GET', url)).status, 404);
+});
+
+test('deleting a project cascades to its features and phases', async () => {
+  const { P, F, fid } = await seed('cascade');
+  const phase = (await api(server.base, 'POST', `${F}/phases`, { name: 'p' })).body;
+  assert.equal((await api(server.base, 'DELETE', P)).status, 204);
+  assert.equal((await api(server.base, 'GET', F)).status, 404);
+
+  // SQLite reuses the freed max rowid, so an orphan phase would reappear under the new feature.
+  const other = await seed('cascade2');
+  assert.equal(other.fid, fid);
+  assert.equal((await api(server.base, 'GET', `${other.F}/phases/${phase.id}`)).status, 404);
+});
+
+test('deleting a feature cascades to its phases', async () => {
+  const { P, F, fid } = await seed('fcascade');
+  const phase = (await api(server.base, 'POST', `${F}/phases`, { name: 'p' })).body;
+  assert.equal((await api(server.base, 'DELETE', F)).status, 204);
+  const g = (await api(server.base, 'POST', `${P}/features`, { name: 'g', path: '/w' })).body;
+  assert.equal(g.id, fid);
+  assert.equal((await api(server.base, 'GET', `${P}/features/${g.id}/phases/${phase.id}`)).status, 404);
+});
+
+test('children are scoped to their parent', async () => {
+  const a = await seed('scope-a');
+  const b = await seed('scope-b');
+  const phase = (await api(server.base, 'POST', `${a.F}/phases`, { name: 'p' })).body;
+
+  assert.equal((await api(server.base, 'GET', `${b.P}/features/${a.fid}`)).status, 404);
+  assert.equal((await api(server.base, 'PATCH', `${b.P}/features/${a.fid}`, { name: 'x' })).status, 404);
+  assert.equal((await api(server.base, 'DELETE', `${b.P}/features/${a.fid}`)).status, 404);
+  assert.equal((await api(server.base, 'GET', `${b.P}/features/${a.fid}/phases`)).status, 404);
+  assert.equal((await api(server.base, 'POST', `${b.P}/features/${a.fid}/phases`, { name: 'x' })).status, 404);
+  assert.equal((await api(server.base, 'GET', `${b.F}/phases/${phase.id}`)).status, 404);
+  assert.equal((await api(server.base, 'PATCH', `${b.F}/phases/${phase.id}`, { name: 'x' })).status, 404);
+  assert.equal((await api(server.base, 'DELETE', `${b.F}/phases/${phase.id}`)).status, 404);
+  assert.equal((await api(server.base, 'GET', `${a.F}/phases/${phase.id}`)).status, 200);
+});
+
+test('unknown paths and wrong methods are 404', async () => {
+  assert.equal((await api(server.base, 'GET', '/api/nope')).status, 404);
+  assert.equal((await api(server.base, 'PUT', '/api/projects')).status, 404);
+  assert.equal((await api(server.base, 'GET', '/api/projects/999999')).status, 404);
+});
+
+test('invalid bodies are rejected with 400', async () => {
+  const { P, F } = await seed('valid');
+  const cases = [
+    ['POST', '/api/projects', { name: 'x' }],
+    ['POST', '/api/projects', { name: '  ', path: '/r' }],
+    ['POST', '/api/projects', { name: 'x', path: '/r', metadata: [] }],
+    ['POST', '/api/projects', { name: 'x', path: '/r', extra: 1 }],
+    ['POST', '/api/projects', [1]],
+    ['PATCH', P, { path: '' }],
+    ['POST', `${P}/features`, { name: 'x', path: '/w', description: 1 }],
+    ['POST', `${F}/phases`, { name: 'x', status: 'blocked' }],
+    ['POST', `${F}/phases`, { name: 'x', position: 1.5 }],
+    ['PATCH', F, { phases: [] }],
+  ];
+  for (const [method, url, body] of cases) {
+    const res = await api(server.base, method, url, body);
+    assert.equal(res.status, 400, `${method} ${url} ${JSON.stringify(body)}`);
+    assert.equal(typeof res.body.error, 'string');
+  }
+
+  const res = await fetch(`${server.base}/api/projects`, { method: 'POST', body: '{' });
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), { error: 'invalid JSON' });
+});
+
+test('duplicate names are rejected with 409', async () => {
+  const { P } = await seed('dup');
+  assert.equal((await api(server.base, 'POST', '/api/projects', { name: 'dup', path: '/r' })).status, 409);
+  assert.equal((await api(server.base, 'POST', `${P}/features`, { name: 'f', path: '/w' })).status, 409);
+  const other = await seed('dup2');
+  assert.equal((await api(server.base, 'PATCH', other.P, { name: 'dup' })).status, 409);
+  // The same feature name is fine in another project.
+  assert.equal((await api(server.base, 'GET', other.F)).body.name, 'f');
+});
