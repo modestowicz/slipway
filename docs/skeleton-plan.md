@@ -171,7 +171,9 @@ Errors use one shape: `{"error": "<message>"}`.
 |------|------|
 | `400` | Invalid JSON, invalid field, unknown field |
 | `404` | Unknown id, or child not under the given parent |
+| `403` | `Host` header is not `localhost`, `127.0.0.1` or `[::1]`. This blocks DNS rebinding. |
 | `409` | Duplicate project name, or duplicate feature name inside a project |
+| `415` | `POST` or `PATCH` without `Content-Type: application/json`. This blocks cross-site simple requests (CSRF). |
 | `500` | Unexpected error, logged to stderr |
 
 `PATCH` updates only the fields sent and sets `updated_at`.
@@ -271,7 +273,7 @@ desktop/              # later: Tauri shell, not part of v1
    - Checked by hand with `curl` against a temporary DB. Automated tests come in phase 2.
 2. **API tests** (done): CRUD for each resource, cascade delete, scoping (`404` for a feature from another project), validation (`400`, `409`), default `position`, ready line printed after bind.
 3. **Web UI** (done): selectors, board, drag and drop, forms, hash routing, polling.
-4. **Docs**: README with the run command, env vars and an agent-oriented API summary with `curl` examples.
+4. **Docs** (done): README with the run command, env vars and an agent-oriented API summary with `curl` examples.
 
 ## Risks and open questions
 

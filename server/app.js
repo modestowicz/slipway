@@ -136,6 +136,8 @@ const routes = [
 const STATUS_BY_METHOD = { POST: 201, DELETE: 204 };
 
 async function readJson(req) {
+  // A cross-site form or no-cors fetch can only send simple content types, so this blocks CSRF.
+  if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'Content-Type must be application/json');
   let text = '';
   req.setEncoding('utf8'); // decodes multi-byte characters split across chunks
   for await (const chunk of req) text += chunk;
@@ -199,8 +201,12 @@ function send(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
+// Only loopback names are served, so a rebound DNS name (evil.com -> 127.0.0.1) cannot reach the API.
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+
 const server = createServer(async (req, res) => {
   try {
+    if (!LOCAL_HOSTS.includes(URL.parse(`http://${req.headers.host}`)?.hostname)) throw new HttpError(403, 'host not allowed');
     const { pathname } = new URL(req.url, 'http://localhost');
     if (pathname === '/api' || pathname.startsWith('/api/')) await handleApi(req, res, pathname);
     else await handleStatic(req, res, pathname);
@@ -218,7 +224,8 @@ server.on('error', err => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`SLIPWAY_READY http://${HOST}:${server.address().port}`);
+  const host = HOST.includes(':') ? `[${HOST}]` : HOST; // IPv6 literals need brackets in a URL
+  console.log(`SLIPWAY_READY http://${host}:${server.address().port}`);
 });
 
 function shutdown() {

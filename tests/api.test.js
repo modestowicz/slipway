@@ -30,7 +30,7 @@ async function start() {
 const exited = child => new Promise(resolve => child.on('exit', code => resolve(code)));
 
 async function api(base, method, url, body) {
-  const res = await fetch(base + url, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, body: res.status === 204 ? null : await res.json() };
 }
 
@@ -43,7 +43,7 @@ test('a multi-byte character split across body chunks is kept', async () => {
   const body = Buffer.from(JSON.stringify({ name: 'f', path: '/w', description: 'zażółć' }));
   const split = body.indexOf(Buffer.from('ż')) + 1;
   const res = await new Promise((resolve, reject) => {
-    const req = http.request(`${server.base}/api/projects/${project.body.id}/features`, { method: 'POST' }, resolve);
+    const req = http.request(`${server.base}/api/projects/${project.body.id}/features`, { method: 'POST', headers: { 'Content-Type': 'application/json' } }, resolve);
     req.on('error', reject);
     req.write(body.subarray(0, split));
     setTimeout(() => req.end(body.subarray(split)), 50);
@@ -235,7 +235,7 @@ test('invalid bodies are rejected with 400', async () => {
     assert.equal(typeof res.body.error, 'string');
   }
 
-  const res = await fetch(`${server.base}/api/projects`, { method: 'POST', body: '{' });
+  const res = await fetch(`${server.base}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{' });
   assert.equal(res.status, 400);
   assert.deepEqual(await res.json(), { error: 'invalid JSON' });
 });
@@ -248,4 +248,21 @@ test('duplicate names are rejected with 409', async () => {
   assert.equal((await api(server.base, 'PATCH', other.P, { name: 'dup' })).status, 409);
   // The same feature name is fine in another project.
   assert.equal((await api(server.base, 'GET', other.F)).body.name, 'f');
+});
+
+test('a write without a JSON content type is rejected, so cross-site simple requests fail', async () => {
+  const res = await fetch(`${server.base}/api/projects`, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ name: 'csrf', path: '/r' }),
+  });
+  assert.equal(res.status, 415);
+  assert.equal((await api(server.base, 'GET', '/api/projects')).body.some(p => p.name === 'csrf'), false);
+});
+
+test('a request for a non-local host name is rejected, so DNS rebinding fails', async () => {
+  const status = host => new Promise((resolve, reject) => {
+    http.get(`${server.base}/api/projects`, { headers: { Host: host } }, res => { res.resume(); resolve(res.statusCode); }).on('error', reject);
+  });
+  assert.equal(await status('evil.com:8000'), 403);
+  assert.equal(await status('localhost:8000'), 200);
+  assert.equal(await status('[::1]:8000'), 200);
 });
