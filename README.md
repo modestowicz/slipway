@@ -15,6 +15,7 @@ Requires Node.js `>=22.13`. There are no dependencies, so no `npm install` is ne
 ```sh
 npm start   # serves the UI at http://localhost:5173/ and the API at /api
 npm test
+npm run test:ui   # drives Chrome over CDP; needs CHROME_CDP_HOST, DEV_SERVER_URL (mapped to port 5173), playwright-core on NODE_PATH, and the dev server stopped
 ```
 
 When the server is ready, it prints one line to stdout: `SLIPWAY_READY http://<host>:<port>`.

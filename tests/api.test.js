@@ -1,31 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { start } from './server.js';
 import http from 'node:http';
 import net from 'node:net';
-
-const APP = path.join(import.meta.dirname, '..', 'server', 'app.js');
-
-// Starts the server on a free port with a temp DB and resolves once the ready line is printed.
-async function start() {
-  const dir = mkdtempSync(path.join(tmpdir(), 'slipway-'));
-  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', APP], {
-    env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DB_PATH: path.join(dir, 'test.db') },
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
-  const base = await new Promise((resolve, reject) => {
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', text => {
-      const match = /SLIPWAY_READY (\S+)/.exec(text);
-      if (match) resolve(match[1]);
-    });
-    child.on('exit', code => reject(new Error(`server exited with ${code}`)));
-  });
-  return { child, base };
-}
 
 const exited = child => new Promise(resolve => child.on('exit', code => resolve(code)));
 
