@@ -148,7 +148,7 @@ function renderMain() {
       h('h2', {}, feature.name),
       h('code', {}, feature.path),
       feature.description && h('p', {}, feature.description)),
-    !feature.phases.length && emptyState('No phases yet.', 'New phase', () => newPhase()),
+    feature.phases.length ? '' : emptyState('No phases yet.', 'New phase', () => newPhase()),
     h('div', { class: 'board' }, STATUSES.map(renderColumn)),
   );
 }
