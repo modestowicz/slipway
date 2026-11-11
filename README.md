@@ -6,7 +6,7 @@ It has a web UI for a human and a JSON API for an LLM agent.
 Hierarchy: **project** (main git worktree) → **feature** (working worktree) → **phase** (implementation step).
 Phase status is one of `todo`, `inprogress`, `done`.
 
-Design notes: [docs/skeleton-plan.md](docs/skeleton-plan.md).
+Paths are stored as text only. Slipway never reads, validates or executes them, and has no git integration.
 
 ## Run
 
@@ -19,6 +19,10 @@ npm run test:ui   # drives Chrome over CDP; needs CHROME_CDP_HOST, DEV_SERVER_UR
 ```
 
 When the server is ready, it prints one line to stdout: `SLIPWAY_READY http://<host>:<port>`.
+If the port is taken, it exits with a non-zero code and an error on stderr.
+On `SIGTERM` or `SIGINT` it stops accepting connections, closes the DB and exits.
+
+`node:sqlite` is still experimental in Node 22. The start script hides its `ExperimentalWarning`.
 
 ## Environment variables
 
@@ -34,6 +38,32 @@ Default paths resolve from the script location, not from the current working dir
 The server answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`; any other host name gets `403`. This blocks DNS rebinding.
 There is no authentication. In a container, publish the port only to localhost (`-p 127.0.0.1:5173:5173`).
 Keep `data/` on a volume, or the DB is lost when the container is rebuilt.
+
+## Web UI
+
+Open `http://localhost:5173/`.
+
+- **Header**: pick a project, create or edit one.
+- **Sidebar**: features of the selected project, with name and path.
+- **Board**: phases of the selected feature in three columns: To do, In progress, Done. Cards sort by `position`.
+  - Drag a card to another column to change its status. If the request fails, the card goes back and an error appears.
+  - Click a card to edit it. The form also has a status selector, so drag and drop is optional.
+- **Forms**: every field is editable. `metadata` is edited as raw JSON. Delete asks for confirmation and says what the cascade removes.
+- A new feature's path is filled from the project path and the feature name until you type your own.
+
+The selection lives in the URL hash (`#/projects/1/features/3`), so reload and links work.
+The board refetches every 5 seconds and on window focus, so agent changes show up. It skips the refetch while a form is open or a card is being dragged.
+
+## Data model
+
+SQLite file with three tables, created on start (`CREATE TABLE IF NOT EXISTS`, no migrations). The schema lives in `server/app.js`.
+
+- `projects`: `name` (unique), `path` (main worktree), `metadata`.
+- `features`: `project_id`, `name` (unique per project), `description`, `path` (working worktree), `metadata`.
+- `phases`: `feature_id`, `name`, `description`, `position`, `status`.
+
+All rows have `id`, `created_at` and `updated_at`. `metadata` is a free-form JSON object for anything beyond `path`.
+`position` is the phase order inside a feature, independent of status. Positions are never renumbered, so gaps and ties are allowed; ties sort by `id`.
 
 ## API for agents
 
@@ -56,12 +86,16 @@ Rules:
 - `GET /projects/{pid}/features/{fid}` returns the feature **with its phases**. Use it to read your current work.
 - Every project and feature has a `path`. Match it to your working directory to find your ids.
 - `POST` returns `201`, `DELETE` returns `204`, others return `200`.
-- `PATCH` changes only the fields you send.
+- `PATCH` changes only the fields you send and sets `updated_at`.
+- Validation (`400`): `name` and `path` are non-empty strings; feature `description` is non-empty, phase `description` is any string; `metadata` is a JSON object; `status` is `todo`, `inprogress` or `done`; `position` is an integer.
+- Values are stored as sent, not trimmed: `"foo"` and `"foo "` are different names.
 - Unknown fields return `400`, so typos fail loudly.
 - `404`: unknown id, or a child that is not under the given parent.
 - `409`: duplicate project name, or duplicate feature name inside a project.
 - A phase created without `position` gets the feature's highest position + 1.
 - Deleting a project or a feature also deletes everything under it.
+- An unknown `/api` path, or a known path with the wrong method, returns `404`.
+- Concurrent writes from the UI and an agent: the last write wins.
 
 ### Examples
 
@@ -111,3 +145,29 @@ curl -s -X POST localhost:5173/api/projects/1/features \
   -H 'Content-Type: application/json' \
   -d '{"name": "layout-mode", "path": "/repo/worktrees/layout-mode", "description": "Layout mode toggle", "metadata": {"branch": "feat/layout-mode"}}'
 ```
+
+## Project layout
+
+```
+server/app.js         # HTTP server, routing, SQLite access, static files, ready line
+web/index.html        # single page
+web/app.js            # UI state, board, drag and drop, forms
+web/api.js            # the only module that calls fetch; builds relative /api URLs
+web/shared/rules.js   # statuses and field validation, shared by server and UI
+web/style.css
+tests/api.test.js     # API tests: server on a free port with a temp DB
+tests/ui/             # UI tests over CDP
+```
+
+The server uses built-in modules only (`node:http`, `node:sqlite`, `node:fs`, `node:path`). The UI is vanilla JS with no build step.
+`web/shared/rules.js` is the single source of validation. The UI runs it for early feedback; the server runs it on every write.
+
+## Design constraints
+
+Slipway is kept portable to a future Tauri desktop app, where `server/app.js` runs as a Node single-executable sidecar and the window loads the page from it. Keep these rules so the port adds a shell without changing the server or the UI:
+
+1. All logic stays in the server. One HTTP API serves both the UI and the agent; no Tauri IPC.
+2. The UI uses only standard web APIs and `web/api.js`. A desktop-only feature becomes a server endpoint.
+3. Every path comes from configuration or `import.meta.dirname`, never from `process.cwd()`.
+4. No runtime dependencies and no native addons. Import built-in modules with the `node:` prefix.
+5. Keep the `SLIPWAY_READY` line and clean shutdown on signals; the desktop shell depends on them.
