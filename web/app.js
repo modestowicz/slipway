@@ -124,13 +124,13 @@ function renderSidebar() {
   $('sidebar').replaceChildren(
     h('div', { class: 'sidebar-head' },
       h('h2', {}, 'Features'),
-      h('button', { type: 'button', onclick: newFeature }, 'New feature')),
+      h('button', { type: 'button', class: 'small', onclick: newFeature }, 'New feature')),
     h('ul', { class: 'features' }, features.map(f => {
       const selected = f.id === feature?.id;
       return h('li', { class: selected ? 'selected' : '' },
         h('a', { href: hashFor(project.id, f.id), 'data-key': `feature-${f.id}` },
           h('strong', {}, f.name), h('small', {}, f.path)),
-        selected && h('button', { type: 'button', onclick: editFeature }, 'Edit feature'));
+        selected && h('button', { type: 'button', class: 'small', onclick: editFeature }, 'Edit feature'));
     })),
   );
 }
@@ -159,10 +159,10 @@ function emptyState(text, label, onclick) {
 
 function renderColumn(status) {
   const phases = state.feature.phases.filter(p => p.status === status);
-  const column = h('section', { class: 'column' },
+  const column = h('section', { class: `column ${status}` },
     h('div', { class: 'column-head' },
       h('h3', {}, LABELS[status], ' ', h('span', { class: 'count' }, phases.length)),
-      status === 'todo' && h('button', { type: 'button', onclick: () => newPhase() }, 'New phase')),
+      status === 'todo' && h('button', { type: 'button', class: 'small', onclick: () => newPhase() }, 'New phase')),
     phases.map(renderCard));
   column.addEventListener('dragover', e => {
     e.preventDefault();
