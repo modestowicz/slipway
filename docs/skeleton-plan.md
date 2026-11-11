@@ -34,7 +34,7 @@ Run command:
 
 ```sh
 npm start        # same as: node --disable-warning=ExperimentalWarning server/app.js
-npm test         # node --test tests/
+npm test         # node --test tests/*.test.js
 ```
 
 `node:sqlite` is still marked experimental in Node 22 and prints an `ExperimentalWarning`. The start script hides that warning. `package.json` sets `"engines": {"node": ">=22.13"}`, because 22.13 is the first 22.x release that has `node:sqlite` without a flag.
@@ -42,7 +42,7 @@ npm test         # node --test tests/
 Configuration through environment variables:
 
 - `HOST`, default `0.0.0.0` so the container port can be published to the host.
-- `PORT`, default `8000`.
+- `PORT`, default `8000`. `PORT=0` binds a free port, and the ready line prints the real one.
 - `DB_PATH`, default `data/slipway.db`. The directory is created on start. Mount `data/` as a volume to keep data across container rebuilds.
 - `WEB_DIR`, default `web/` next to the `server/` directory. It is resolved from the script location, never from the current working directory.
 
@@ -176,6 +176,8 @@ Errors use one shape: `{"error": "<message>"}`.
 
 `PATCH` updates only the fields sent and sets `updated_at`.
 
+Values are stored as sent. `name` and `path` are not trimmed, so `"foo"` and `"foo "` are different names. An unknown `/api` path, or a known path with the wrong method, returns `404`. There is no request body size limit, because the app is for local use only.
+
 ## Web UI
 
 One page served at `/`. Static files are served from `WEB_DIR`. The UI calls only the API above, and only through `web/api.js`. That module is the single place that builds request URLs. They are relative (`/api/...`), so the page works from any origin that also serves the API.
@@ -244,6 +246,7 @@ Why the window loads the page from the sidecar instead of from bundled assets: t
 
 ```
 package.json          # "type": "module", engines, start/test scripts, no dependencies
+.gitignore            # data/
 server/app.js         # HTTP server, routing, SQLite access, static files, ready line
 web/index.html
 web/app.js            # UI state, board, drag and drop, forms
@@ -260,7 +263,12 @@ desktop/              # later: Tauri shell, not part of v1
 
 ## Implementation phases
 
-1. **Backend core**: `package.json`, schema, project, feature and phase handlers, shared validation in `web/shared/rules.js`, errors, static file serving, path configuration, ready line, signal handling.
+1. **Backend core** (done): `package.json`, schema, project, feature and phase handlers, shared validation in `web/shared/rules.js`, errors, static file serving, path configuration, ready line, signal handling.
+   - `rules.js` exports `STATUSES`, `FIELDS` (one check per field and kind) and `validate(kind, body, partial)`, which returns an error message or `null`. `partial` skips the required-field check for `PATCH`.
+   - A duplicate name is detected from the SQLite error code `2067` (`SQLITE_CONSTRAINT_UNIQUE`) and returns `409`.
+   - The status code comes from the method: `POST` returns `201`, `DELETE` returns `204`, others return `200`.
+   - Static files support `GET` and `HEAD`. A path ending in `/` serves `index.html`. `GET /` returns `404` until phase 3 adds `web/index.html`.
+   - Checked by hand with `curl` against a temporary DB. Automated tests come in phase 2.
 2. **API tests**: CRUD for each resource, cascade delete, scoping (`404` for a feature from another project), validation (`400`, `409`), default `position`, ready line printed after bind.
 3. **Web UI**: selectors, board, drag and drop, forms, hash routing, polling.
 4. **Docs**: README with the run command, env vars and an agent-oriented API summary with `curl` examples.
