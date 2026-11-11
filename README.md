@@ -13,7 +13,7 @@ Design notes: [docs/skeleton-plan.md](docs/skeleton-plan.md).
 Requires Node.js `>=22.13`. There are no dependencies, so no `npm install` is needed.
 
 ```sh
-npm start   # serves the UI at http://localhost:8000/ and the API at /api
+npm start   # serves the UI at http://localhost:5173/ and the API at /api
 npm test
 ```
 
@@ -24,19 +24,19 @@ When the server is ready, it prints one line to stdout: `SLIPWAY_READY http://<h
 | Variable  | Default            | Meaning |
 |-----------|--------------------|---------|
 | `HOST`    | `0.0.0.0`          | Bind address. |
-| `PORT`    | `8000`             | Port. `0` binds a free port; the ready line prints the real one. |
+| `PORT`    | `5173`             | Port. `0` binds a free port; the ready line prints the real one. |
 | `DB_PATH` | `data/slipway.db`  | SQLite file. The directory is created on start. |
 | `WEB_DIR` | `web/`             | Static UI files. |
 
 Default paths resolve from the script location, not from the current working directory.
 
 The server answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`; any other host name gets `403`. This blocks DNS rebinding.
-There is no authentication. In a container, publish the port only to localhost (`-p 127.0.0.1:8000:8000`).
+There is no authentication. In a container, publish the port only to localhost (`-p 127.0.0.1:5173:5173`).
 Keep `data/` on a volume, or the DB is lost when the container is rebuilt.
 
 ## API for agents
 
-Base URL: `http://localhost:8000/api`. Bodies are JSON. `POST` and `PATCH` must send `Content-Type: application/json`, or they get `415`. Errors are `{"error": "<message>"}`.
+Base URL: `http://localhost:5173/api`. Bodies are JSON. `POST` and `PATCH` must send `Content-Type: application/json`, or they get `415`. Errors are `{"error": "<message>"}`.
 
 | Method | Path | Body |
 |--------|------|------|
@@ -67,20 +67,20 @@ Rules:
 Find your project and feature:
 
 ```sh
-curl -s localhost:8000/api/projects
-curl -s localhost:8000/api/projects/1/features
+curl -s localhost:5173/api/projects
+curl -s localhost:5173/api/projects/1/features
 ```
 
 Read a feature and its phases:
 
 ```sh
-curl -s localhost:8000/api/projects/1/features/3
+curl -s localhost:5173/api/projects/1/features/3
 ```
 
 Add a phase:
 
 ```sh
-curl -s -X POST localhost:8000/api/projects/1/features/3/phases \
+curl -s -X POST localhost:5173/api/projects/1/features/3/phases \
   -H 'Content-Type: application/json' \
   -d '{"name": "Backend", "description": "Schema and handlers"}'
 ```
@@ -88,25 +88,25 @@ curl -s -X POST localhost:8000/api/projects/1/features/3/phases \
 Start and finish a phase:
 
 ```sh
-curl -s -X PATCH localhost:8000/api/projects/1/features/3/phases/7 \
+curl -s -X PATCH localhost:5173/api/projects/1/features/3/phases/7 \
   -H 'Content-Type: application/json' -d '{"status": "inprogress"}'
-curl -s -X PATCH localhost:8000/api/projects/1/features/3/phases/7 \
+curl -s -X PATCH localhost:5173/api/projects/1/features/3/phases/7 \
   -H 'Content-Type: application/json' -d '{"status": "done"}'
 ```
 
 Delete a phase:
 
 ```sh
-curl -s -X DELETE localhost:8000/api/projects/1/features/3/phases/7
+curl -s -X DELETE localhost:5173/api/projects/1/features/3/phases/7
 ```
 
 Create a project and a feature:
 
 ```sh
-curl -s -X POST localhost:8000/api/projects \
+curl -s -X POST localhost:5173/api/projects \
   -H 'Content-Type: application/json' \
   -d '{"name": "editor", "path": "/repo/editor"}'
-curl -s -X POST localhost:8000/api/projects/1/features \
+curl -s -X POST localhost:5173/api/projects/1/features \
   -H 'Content-Type: application/json' \
   -d '{"name": "layout-mode", "path": "/repo/worktrees/layout-mode", "metadata": {"branch": "feat/layout-mode"}}'
 ```

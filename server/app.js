@@ -7,7 +7,7 @@ import { validate } from '../web/shared/rules.js';
 
 // Paths come from env or the script location, never from the working directory.
 const HOST = process.env.HOST || '0.0.0.0';
-const PORT = Number(process.env.PORT || 8000);
+const PORT = Number(process.env.PORT || 5173);
 const DB_PATH = path.resolve(process.env.DB_PATH || path.join(import.meta.dirname, '..', 'data', 'slipway.db'));
 const WEB_DIR = path.resolve(process.env.WEB_DIR || path.join(import.meta.dirname, '..', 'web'));
 

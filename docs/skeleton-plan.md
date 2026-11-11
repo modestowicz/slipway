@@ -42,7 +42,7 @@ npm test         # node --test tests/*.test.js
 Configuration through environment variables:
 
 - `HOST`, default `0.0.0.0` so the container port can be published to the host.
-- `PORT`, default `8000`. `PORT=0` binds a free port, and the ready line prints the real one.
+- `PORT`, default `5173`. `PORT=0` binds a free port, and the ready line prints the real one.
 - `DB_PATH`, default `data/slipway.db`. The directory is created on start. Mount `data/` as a volume to keep data across container rebuilds.
 - `WEB_DIR`, default `web/` next to the `server/` directory. It is resolved from the script location, never from the current working directory.
 
@@ -277,7 +277,7 @@ desktop/              # later: Tauri shell, not part of v1
 
 ## Risks and open questions
 
-- **No auth.** By default the server binds to `0.0.0.0` inside the container. Anyone who can reach the published port can change or delete data. Publish the port only to `127.0.0.1` on the host (`-p 127.0.0.1:8000:8000`).
+- **No auth.** By default the server binds to `0.0.0.0` inside the container. Anyone who can reach the published port can change or delete data. Publish the port only to `127.0.0.1` on the host (`-p 127.0.0.1:5173:5173`).
 - **Data loss on rebuild.** The DB is lost with the container unless `data/` is on a volume.
 - **Desktop API exposure.** In desktop mode the server binds to `127.0.0.1` only. Any local process can still call the API without auth, the same as the web version.
 - **`node:sqlite` is experimental in Node 22.** Its API can change in later Node releases. The DB code stays in `server/app.js` behind a few small functions, so a change touches one place.
