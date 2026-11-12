@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { start } from './server.js';
 import http from 'node:http';
 import net from 'node:net';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 const exited = child => new Promise(resolve => child.on('exit', code => resolve(code)));
 
@@ -144,6 +148,7 @@ test('phase CRUD with default position and sort order', async () => {
   const patched = await api(server.base, 'PATCH', url, { status: 'inprogress', description: 'x' });
   assert.equal(patched.body.status, 'inprogress');
   assert.equal(patched.body.description, 'x');
+  assert.equal((await api(server.base, 'PATCH', url, { status: 'blocked' })).body.status, 'blocked');
 
   assert.equal((await api(server.base, 'DELETE', url)).status, 204);
   assert.equal((await api(server.base, 'GET', url)).status, 404);
@@ -204,7 +209,7 @@ test('invalid bodies are rejected with 400', async () => {
     ['POST', `${P}/features`, { name: 'x', path: '/w', description: 1 }],
     ['POST', `${P}/features`, { name: 'x', path: '/w' }],
     ['POST', `${P}/features`, { name: 'x', path: '/w', description: '  ' }],
-    ['POST', `${F}/phases`, { name: 'x', status: 'blocked' }],
+    ['POST', `${F}/phases`, { name: 'x', status: 'archived' }],
     ['POST', `${F}/phases`, { name: 'x', position: 1.5 }],
     ['PATCH', F, { phases: [] }],
   ];
@@ -255,4 +260,37 @@ test('a write sends a change event to open event streams', async () => {
   await api(server.base, 'POST', '/api/projects', { name: 'events', path: '/r' });
   assert.equal((await reader.read()).value, 'data: change\n\n');
   controller.abort();
+});
+
+test('a DB with the old status CHECK is migrated and keeps its phases', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'slipway-old-'));
+  const dbPath = path.join(dir, 'old.db');
+  const old = new DatabaseSync(dbPath);
+  old.exec(`
+    CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, path TEXT NOT NULL, metadata TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+    CREATE TABLE features (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', path TEXT NOT NULL, metadata TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE (project_id, name));
+    CREATE TABLE phases (id INTEGER PRIMARY KEY, feature_id INTEGER NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'inprogress', 'done')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+    INSERT INTO projects (id, name, path) VALUES (1, 'p', '/r');
+    INSERT INTO features (id, project_id, name, path) VALUES (1, 1, 'f', '/w');
+    INSERT INTO phases (id, feature_id, name, position, status) VALUES (7, 1, 'kept', 3, 'done');
+  `);
+  old.close();
+
+  const migrated = await start({ DB_PATH: dbPath });
+  try {
+    const url = '/api/projects/1/features/1/phases/7';
+    const phase = (await api(migrated.base, 'GET', url)).body;
+    assert.equal(phase.name, 'kept');
+    assert.equal(phase.status, 'done');
+    assert.equal((await api(migrated.base, 'PATCH', url, { status: 'blocked' })).body.status, 'blocked');
+  } finally {
+    migrated.child.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

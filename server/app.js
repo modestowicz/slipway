@@ -41,8 +41,7 @@ CREATE TABLE IF NOT EXISTS phases (
   name        TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   position    INTEGER NOT NULL,
-  status      TEXT NOT NULL DEFAULT 'todo'
-              CHECK (status IN ('todo', 'inprogress', 'done')),
+  status      TEXT NOT NULL DEFAULT 'todo',
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -51,6 +50,20 @@ CREATE TABLE IF NOT EXISTS phases (
 mkdirSync(path.dirname(DB_PATH), { recursive: true });
 const db = new DatabaseSync(DB_PATH);
 db.exec(SCHEMA);
+
+// Older DBs have a CHECK on phases.status. SQLite cannot drop it in place, so rebuild the table;
+// validate() is the only status check now, so adding a status needs no migration.
+if (db.prepare("SELECT sql FROM sqlite_master WHERE name = 'phases'").get().sql.includes('CHECK')) {
+  db.exec(`
+    BEGIN;
+    ALTER TABLE phases RENAME TO phases_old;
+    ${SCHEMA.slice(SCHEMA.indexOf('CREATE TABLE IF NOT EXISTS phases'))}
+    INSERT INTO phases (id, feature_id, name, description, position, status, created_at, updated_at)
+      SELECT id, feature_id, name, description, position, status, created_at, updated_at FROM phases_old;
+    DROP TABLE phases_old;
+    COMMIT;
+  `);
+}
 
 class HttpError extends Error {
   constructor(status, message) {

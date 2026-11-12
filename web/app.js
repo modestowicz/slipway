@@ -1,7 +1,7 @@
 import * as api from './api.js';
 import { STATUSES, validate } from './shared/rules.js';
 
-const LABELS = { todo: 'To do', inprogress: 'In progress', done: 'Done' };
+const LABELS = { todo: 'To do', inprogress: 'In progress', blocked: 'Blocked', done: 'Done' };
 
 // Form fields per kind, in display order: [key, input type]. required applies to new items only.
 const FORMS = {

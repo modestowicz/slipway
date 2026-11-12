@@ -4,7 +4,7 @@ A local kanban board for tracking implementation phases of features developed in
 It has a web UI for a human and a JSON API for an LLM agent.
 
 Hierarchy: **project** (main git worktree) → **feature** (working worktree) → **phase** (implementation step).
-Phase status is one of `todo`, `inprogress`, `done`.
+Phase status is one of `todo`, `inprogress`, `blocked`, `done`.
 
 Paths are stored as text only. Slipway never reads, validates or executes them, and has no git integration.
 
@@ -88,7 +88,7 @@ Rules:
 - Every project and feature has a `path`. Match it to your working directory to find your ids.
 - `POST` returns `201`, `DELETE` returns `204`, others return `200`.
 - `PATCH` changes only the fields you send and sets `updated_at`.
-- Validation (`400`): `name` and `path` are non-empty strings; feature `description` is non-empty, phase `description` is any string; `metadata` is a JSON object; `status` is `todo`, `inprogress` or `done`; `position` is an integer.
+- Validation (`400`): `name` and `path` are non-empty strings; feature `description` is non-empty, phase `description` is any string; `metadata` is a JSON object; `status` is `todo`, `inprogress`, `blocked` or `done`; `position` is an integer.
 - Values are stored as sent, not trimmed: `"foo"` and `"foo "` are different names.
 - Unknown fields return `400`, so typos fail loudly.
 - `404`: unknown id, or a child that is not under the given parent.

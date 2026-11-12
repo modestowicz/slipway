@@ -84,6 +84,11 @@ test('a phase moves between columns by drag and by the status field', async () =
   assert.doesNotMatch(await page.getByRole('main').innerText(), /\bfalse\b/); // a falsy child once rendered as text
 
   await card('Schema').click();
+  await page.getByLabel('Status').selectOption('blocked');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await column('Blocked').locator('.card', { hasText: 'Schema' }).waitFor();
+
+  await card('Schema').click();
   await page.getByLabel('Status').selectOption('done');
   await page.getByRole('button', { name: 'Save' }).click();
   await column('Done').locator('.card', { hasText: 'Schema' }).waitFor();

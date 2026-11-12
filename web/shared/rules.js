@@ -1,6 +1,6 @@
 // Statuses and field validation, shared by the server and the UI forms.
 
-export const STATUSES = ['todo', 'inprogress', 'done'];
+export const STATUSES = ['todo', 'inprogress', 'blocked', 'done'];
 
 const nonEmpty = v => typeof v === 'string' && v.trim() !== '' ? null : 'must be a non-empty string';
 const string = v => typeof v === 'string' ? null : 'must be a string';

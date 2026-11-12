@@ -18,6 +18,7 @@
   --danger-soft: rgb(210 63 49 / 0.1);
   --todo: #8a92a6;
   --inprogress: #e8a317;
+  --blocked: #d4523f;
   --done: #22a06b;
   --shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06);
   --shadow: 0 1px 3px rgb(16 24 40 / 0.08), 0 4px 12px rgb(16 24 40 / 0.05);
@@ -48,6 +49,7 @@
     --danger-soft: rgb(240 106 93 / 0.15);
     --todo: #7d849a;
     --inprogress: #f0b43c;
+    --blocked: #ef7461;
     --done: #3cc48a;
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
     --shadow: 0 1px 3px rgb(0 0 0 / 0.4), 0 4px 12px rgb(0 0 0 / 0.2);
@@ -194,7 +196,7 @@ main { flex: 1; min-width: 0; padding: 28px 32px 40px; }
 
 /* --- Board --- */
 
-.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; align-items: start; }
 .column {
   --status: var(--todo);
   background: var(--surface);
@@ -205,6 +207,7 @@ main { flex: 1; min-width: 0; padding: 28px 32px 40px; }
   transition: border-color 0.15s, background-color 0.15s;
 }
 .column.inprogress { --status: var(--inprogress); }
+.column.blocked { --status: var(--blocked); }
 .column.done { --status: var(--done); }
 .column.over { border-color: var(--accent); background: var(--accent-soft); }
 .column-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; min-height: 30px; margin-bottom: 12px; padding: 0 2px; }
