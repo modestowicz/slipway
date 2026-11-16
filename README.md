@@ -158,7 +158,11 @@ web/shared/rules.js   # statuses and field validation, shared by server and UI
 web/style.css
 tests/api.test.js     # API tests: server on a free port with a temp DB
 tests/ui/             # UI tests over CDP
+Cargo.toml            # Rust workspace for the coming Tauri app (see PLAN.md)
+crates/slipway-core/  # reads a repos folder of markdown backlogs: names, phase parsing, validation, scan
 ```
+
+`crates/slipway-core` is the start of the move to a Tauri app on markdown files (`PLAN.md`). It is not used by the Node app yet. `cargo test` runs its tests; each makes a temp repos folder with real git repos and worktrees.
 
 The server uses built-in modules only (`node:http`, `node:sqlite`, `node:fs`, `node:path`). The UI is vanilla JS with no build step.
 `web/shared/rules.js` is the single source of validation. The UI runs it for early feedback; the server runs it on every write.
