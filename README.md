@@ -1,7 +1,7 @@
 # Slipway
 
 A desktop kanban board (Tauri v2, macOS, Windows, Linux) for the implementation phases of features developed in git worktrees.
-The data is markdown files inside each project's worktrees. An agent working in a worktree reads and writes them with its own file editing tools; the app is a read-only view on top of them.
+The data is markdown files inside each project's worktrees. An agent working in a worktree reads and writes them with its own file editing tools; the app is a view on top of them, and also creates projects and features (git repos and worktrees).
 
 Hierarchy: **project** (main git worktree) → **feature** (working worktree, one branch) → **phase** (implementation step, one file).
 Phase status is one of `todo`, `inprogress`, `blocked`, `done`.
@@ -102,8 +102,16 @@ npx tauri build                          # release build and installers
 
 The first start shows a button that opens the native folder picker for the repos folder; the **Repos folder** button in the header changes it later.
 The project screen has two tabs: **Board** (open features in the sidebar, phases in four status columns) and **Archive** (merged features, phases as an ordered list without status). Cards are read-only.
+**New project** in the header and **New feature** in the sidebar open a create form (name, description; the feature form shows the new worktree path). Errors, including git's stderr, show in the form.
 URL hash routes: `#/projects/<name>/features/<name>` and `#/projects/<name>/archive`.
 The app rereads the files when its window gets focus or the page reloads.
+
+Creating, the only git writes Slipway makes:
+
+- Project: `git init -b main <repos>/<Project>`, write `backlog/meta.md`, `git commit --allow-empty -m "Initialize <Project>"`. The commit is empty; backlog files go in with the code. If a step fails, the new folder is removed.
+- Feature: `git -C <repos>/<Project> worktree add -b <feature> <repos>/<Project>-<feature> main`, write `backlog/<feature>/meta.md`. Refused if the folder or branch exists, or the feature is already merged.
+- Git runs as the `git` binary without a shell, so your git config applies (an empty `user.name` makes the project commit fail). It is looked up in `PATH`, then `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, since an app started from Finder or the Dock does not get the shell's `PATH`.
+- The app never deletes projects or features; remove them with git.
 
 The repos folder is stored in `<app_config_dir>/config.json` as `{"repo_dir": "..."}` (on Linux `~/.config/com.modestowicz.slipway/`). The file is read on every command, so a hand edit applies at once.
 
@@ -114,7 +122,9 @@ Commands, callable from the devtools console with `window.__TAURI__.core.invoke(
 | `get_repo_dir` | | path or `null` |
 | `set_repo_dir` | `path` | saves it; error if it is not an absolute path to a folder. A broken config file is replaced |
 | `list_projects` | | `[{name, description}]` |
+| `create_project` | `name, description` | path of the new repo; error if the folder exists |
 | `list_features` | `project` | open features `[{name, description, path, error?}]` |
+| `create_feature` | `project, name, description` | path of the new worktree; error if the folder or branch exists or the description is empty |
 | `get_feature` | `project, feature` | open feature with `phases: [{file, name, description, status, updated_at, error?}]` in order |
 | `get_archive` | `project` | merged features with `phases` in order, without `status` |
 
@@ -131,11 +141,11 @@ The UI tests need `tauri-driver` (`cargo install tauri-driver`), `WebKitWebDrive
 
 ```
 Cargo.toml             # workspace: crates/*, src-tauri
-crates/slipway-core/   # names, phase parsing, validation, scan, check, atomic write, status rewrite; no Tauri
+crates/slipway-core/   # names, phase parsing, validation, scan, check, atomic write, status rewrite, git create; no Tauri
 crates/slipway-cli/    # `slipway` binary: check, status, hook
 src-tauri/             # Tauri v2 app: config file and commands over slipway-core
 web/index.html         # single page, loaded by the app; no build step
-web/app.js             # UI state, routes, board, archive
+web/app.js             # UI state, routes, board, archive, create forms
 web/api.js             # the only module that talks to the backend (invoke, listen, dialog)
 web/style.css
 tests/ui/              # UI tests over tauri-driver

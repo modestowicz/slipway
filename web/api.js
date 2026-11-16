@@ -8,7 +8,9 @@ export const setRepoDir = path => invoke('set_repo_dir', { path });
 export const pickFolder = () => window.__TAURI__.dialog.open({ directory: true });
 
 export const listProjects = () => invoke('list_projects');
+export const createProject = (name, description) => invoke('create_project', { name, description });
 export const listFeatures = project => invoke('list_features', { project });
+export const createFeature = (project, name, description) => invoke('create_feature', { project, name, description });
 export const getFeature = (project, feature) => invoke('get_feature', { project, feature });
 export const getArchive = project => invoke('get_archive', { project });
 

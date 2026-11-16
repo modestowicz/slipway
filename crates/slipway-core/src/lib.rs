@@ -1,9 +1,11 @@
-//! Slipway core: names, phase files, the scan of a repos folder, and the status rewrite.
+//! Slipway core: names, phase files, the scan of a repos folder, the status rewrite, and creating projects and features.
 
+mod git;
 mod phase;
 mod scan;
 mod write;
 
+pub use git::{create_feature, create_project, find_git};
 pub use phase::{Phase, Status, parse_phase, rewrite_status, sort_phases};
 pub use scan::{Feature, Project, check, scan, scan_project};
 pub use write::{set_status, write_atomic};

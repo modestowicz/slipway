@@ -14,10 +14,12 @@
     <h1><img src="icon.svg" alt="" width="28" height="28"> Slipway</h1>
     <div class="toolbar">
       <label class="project-picker"><span>Project</span> <select id="project-select"></select></label>
+      <button type="button" id="new-project">New project</button>
       <button type="button" id="repo-dir">Repos folder</button>
     </div>
   </header>
   <p id="error" class="banner" role="alert" hidden></p>
+  <dialog id="create"></dialog>
   <div class="layout">
     <aside id="sidebar"></aside>
     <main id="main"></main>

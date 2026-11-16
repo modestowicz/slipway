@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 
@@ -18,20 +18,19 @@ function write(rel, content) {
   writeFileSync(path, content);
 }
 
+// For the fixture and for the app, which creates projects and features with git.
+const env = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_AUTHOR_NAME: 'Test',
+  GIT_AUTHOR_EMAIL: 'test@example.com',
+  GIT_COMMITTER_NAME: 'Test',
+  GIT_COMMITTER_EMAIL: 'test@example.com',
+};
+
 function git(...args) {
-  execFileSync('git', args, {
-    cwd: repos,
-    stdio: 'pipe',
-    env: {
-      ...process.env,
-      GIT_CONFIG_GLOBAL: '/dev/null',
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_AUTHOR_NAME: 'Test',
-      GIT_AUTHOR_EMAIL: 'test@example.com',
-      GIT_COMMITTER_NAME: 'Test',
-      GIT_COMMITTER_EMAIL: 'test@example.com',
-    },
-  });
+  return execFileSync('git', args, { cwd: repos, stdio: 'pipe', env, encoding: 'utf8' });
 }
 
 function project(name, description) {
@@ -94,7 +93,7 @@ const board = () => run(`return Object.fromEntries([...document.querySelectorAll
 
 before(async () => {
   // The app inherits the driver's environment, so its config dir is the temp one.
-  driver = spawn('tauri-driver', ['--port', '4444'], { env: { ...process.env, XDG_CONFIG_HOME: configHome }, stdio: 'ignore' });
+  driver = spawn('tauri-driver', ['--port', '4444'], { env: { ...env, XDG_CONFIG_HOME: configHome }, stdio: 'ignore' });
   for (let i = 0; ; i++) {
     try {
       await wd('GET', '/status');
@@ -182,4 +181,45 @@ test('a feature name from an unknown project is not looked up in the fallback pr
   writeFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), JSON.stringify({ repo_dir: repos }));
   await navigate('#/projects/Missing/features/new-feature');
   await until(`return location.hash === '#/projects/Example/features/broken'`);
+});
+
+// Fills the open create form and submits it.
+const submitCreate = (name, description) => run(`const f = document.querySelector('#create form');
+  f.name.value = arguments[0];
+  f.name.dispatchEvent(new Event('input'));
+  f.description.value = arguments[1];
+  f.querySelector('button[type=submit]').click()`, name, description);
+
+test('the project form creates a git repo and opens the project', async () => {
+  await until(`return location.hash === '#/projects/Example/features/broken'`);
+  await run(`document.getElementById('new-project').click()`);
+  await until(`return document.getElementById('create').open`);
+  await submitCreate('Created', 'Created project');
+  await until(`return location.hash === '#/projects/Created'`);
+  assert.equal(await run(`return document.getElementById('create').open`), false);
+  assert.equal(await run(`return document.getElementById('project-select').value`), 'Created');
+  assert.equal(git('-C', 'Created', 'log', '--format=%s').trim(), 'Initialize Created');
+  assert.equal(readFileSync(join(repos, 'Created/backlog/meta.md'), 'utf8'), 'Created project');
+});
+
+test('the project form shows the error and stays open when the folder exists', async () => {
+  await run(`document.getElementById('new-project').click()`);
+  await submitCreate('Example', '');
+  const error = await until(`const e = document.querySelector('#create .form-error'); return !e.hidden && e.textContent`);
+  assert.match(error, /folder exists/);
+  assert.equal(await run(`return document.getElementById('create').open`), true);
+  await run(`document.getElementById('create').close()`);
+});
+
+test('the feature form shows the worktree path and creates a worktree on the board', async () => {
+  await run(`document.getElementById('new-feature').click()`);
+  await until(`return document.getElementById('create').open`);
+  await run(`const f = document.querySelector('#create form'); f.name.value = 'first'; f.name.dispatchEvent(new Event('input'))`);
+  assert.equal(await run(`return document.querySelector('#create .path').textContent`), join(repos, 'Created-first'));
+  await submitCreate('first', 'First plan');
+  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'first'`);
+  assert.equal(await run('return location.hash'), '#/projects/Created/features/first');
+  assert.equal(await run(`return document.querySelector('.feature-head p').textContent`), 'First plan');
+  assert.ok(existsSync(join(repos, 'Created-first/.git')));
+  assert.equal(git('-C', 'Created-first', 'branch', '--show-current').trim(), 'first');
 });

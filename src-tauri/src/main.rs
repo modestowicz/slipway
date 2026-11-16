@@ -106,6 +106,16 @@ fn get_archive(app: AppHandle, project: String) -> Result<Value, String> {
     Ok(archive)
 }
 
+#[tauri::command(async)]
+fn create_project(app: AppHandle, name: String, description: String) -> Result<PathBuf, String> {
+    slipway_core::create_project(&repo_dir(&app)?, &name, &description)
+}
+
+#[tauri::command(async)]
+fn create_feature(app: AppHandle, project: String, name: String, description: String) -> Result<PathBuf, String> {
+    slipway_core::create_feature(&repo_dir(&app)?, &project, &name, &description)
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -113,7 +123,9 @@ fn main() {
             get_repo_dir,
             set_repo_dir,
             list_projects,
+            create_project,
             list_features,
+            create_feature,
             get_feature,
             get_archive
         ])

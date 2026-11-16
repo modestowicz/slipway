@@ -87,6 +87,56 @@ async function pickRepoDir() {
   }
 }
 
+// The worktree folder a new feature gets, with the repos folder's own separator.
+function worktreePath(project, name) {
+  const sep = state.repoDir.includes('\\') ? '\\' : '/';
+  return `${state.repoDir.replace(/[\\/]+$/, '')}${sep}${project}-${name}`;
+}
+
+// One form for a new project and a new feature; the feature form also shows the new worktree path.
+function openCreate(kind) {
+  const project = state.project?.name;
+  const isFeature = kind === 'feature';
+  const name = h('input', { name: 'name', required: true, pattern: '[A-Za-z0-9][A-Za-z0-9._\\-]*', autocomplete: 'off', spellcheck: false });
+  const description = h('textarea', { name: 'description', rows: 6, required: isFeature });
+  const path = isFeature && h('code', { class: 'path' });
+  const updatePath = () => { if (path) path.textContent = worktreePath(project, name.value || '<name>'); };
+  name.addEventListener('input', updatePath);
+  updatePath();
+  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const submit = h('button', { type: 'submit', class: 'primary' }, 'Create');
+  const dialog = $('create');
+
+  async function create(e) {
+    e.preventDefault();
+    error.hidden = true;
+    submit.disabled = true;
+    try {
+      if (isFeature) await api.createFeature(project, name.value, description.value);
+      else await api.createProject(name.value, description.value);
+      dialog.close();
+      go(isFeature ? featureHash(project, name.value) : projectHash(name.value));
+    } catch (err) {
+      // Git's stderr goes here, for example a missing user.name.
+      error.textContent = message(err);
+      error.hidden = false;
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  dialog.replaceChildren(h('form', { class: `create ${kind}`, onsubmit: create },
+    h('h2', {}, isFeature ? `New feature in ${project}` : 'New project'),
+    h('label', {}, h('span', {}, 'Name'), name),
+    path && h('div', { class: 'field' }, h('span', {}, 'Worktree'), path),
+    h('label', {}, h('span', {}, isFeature ? 'Description and plan' : 'Description (optional)'), description),
+    error,
+    h('div', { class: 'actions' },
+      h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'),
+      submit)));
+  dialog.showModal();
+}
+
 // --- Render ---
 
 let projectOptionsKey = '';
@@ -108,6 +158,7 @@ function renderHeader() {
   select.value = state.project?.name ?? '';
   select.disabled = !state.project;
   $('repo-dir').hidden = !state.repoDir;
+  $('new-project').hidden = !state.repoDir;
   $('repo-dir').title = state.repoDir ?? '';
 }
 
@@ -120,7 +171,8 @@ function renderSidebar() {
   $('sidebar').hidden = !project || tab !== 'board';
   if ($('sidebar').hidden) return $('sidebar').replaceChildren();
   $('sidebar').replaceChildren(
-    h('div', { class: 'sidebar-head' }, h('h2', {}, 'Features')),
+    h('div', { class: 'sidebar-head' }, h('h2', {}, 'Features'),
+      h('button', { type: 'button', id: 'new-feature', onclick: () => openCreate('feature') }, 'New feature')),
     h('ul', { class: 'features' }, features.map(f => h('li', { class: f.name === feature?.name ? 'selected' : '' },
       h('a', { href: featureHash(project.name, f.name) },
         h('strong', {}, f.name, errorIcon(f.error)), h('small', {}, f.path))))),
@@ -193,6 +245,7 @@ function renderArchive() {
 
 $('project-select').addEventListener('change', e => go(projectHash(e.target.value)));
 $('repo-dir').addEventListener('click', pickRepoDir);
+$('new-project').addEventListener('click', () => openCreate('project'));
 addEventListener('hashchange', load);
 // Pick up hand edits when the window gets focus again.
 addEventListener('focus', load);
