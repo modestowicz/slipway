@@ -19,6 +19,15 @@ impl Status {
             _ => None,
         }
     }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::Todo => "todo",
+            Status::Inprogress => "inprogress",
+            Status::Blocked => "blocked",
+            Status::Done => "done",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -103,6 +112,48 @@ pub fn parse_phase(file: &str, content: &str) -> Phase {
     phase
 }
 
+/// A line without its `\n` or `\r\n`, as `str::lines` splits it.
+fn strip_eol(line: &str) -> &str {
+    match line.strip_suffix('\n') {
+        Some(line) => line.strip_suffix('\r').unwrap_or(line),
+        None => line,
+    }
+}
+
+/// Sets `status` in the frontmatter, adding the line or the whole frontmatter if missing.
+/// Keeps every other byte; new lines use the file's line ending. `None` if the frontmatter is not closed.
+pub fn rewrite_status(content: &str, status: Status) -> Option<String> {
+    let (bom, body) = match content.strip_prefix('\u{feff}') {
+        Some(body) => ("\u{feff}", body),
+        None => ("", content),
+    };
+    let status_line = format!("status: {}", status.as_str());
+    let lines: Vec<&str> = body.split_inclusive('\n').collect();
+    let nl = if lines.first().is_some_and(|l| l.ends_with("\r\n")) { "\r\n" } else { "\n" };
+    if lines.first().map(|l| strip_eol(l)) != Some("---") {
+        return Some(format!("{bom}---{nl}{status_line}{nl}---{nl}{body}"));
+    }
+    let end = 1 + lines[1..].iter().position(|l| strip_eol(l) == "---")?;
+
+    let mut out = format!("{bom}{}", lines[0]);
+    let mut found = false;
+    for line in &lines[1..end] {
+        if line.split_once(':').is_some_and(|(key, _)| key == "status") {
+            out += &status_line;
+            out += &line[strip_eol(line).len()..];
+            found = true;
+        } else {
+            out += line;
+        }
+    }
+    if !found {
+        out += &status_line;
+        out += nl;
+    }
+    out.extend(lines[end..].iter().copied());
+    Some(out)
+}
+
 /// Sorts by number, then file name; phases without a valid number go last.
 /// Marks phases that share a number as invalid.
 pub fn sort_phases(phases: &mut [Phase]) {
@@ -162,6 +213,21 @@ mod tests {
         for file in ["a.md", "10.md", "10-.md", "-a.md", "x1-a.md", "99999999999999999999-a.md"] {
             assert!(err(file, "# A").contains("file name"), "{file}");
         }
+    }
+
+    #[test]
+    fn rewrites_status() {
+        let set = |content: &str| rewrite_status(content, Status::Done).unwrap();
+        assert_eq!(set("---\nstatus: todo\n---\n# A\n\nbody\n"), "---\nstatus: done\n---\n# A\n\nbody\n");
+        assert_eq!(set("---\r\nstatus: todo\r\n---\r\n# A\r\nx"), "---\r\nstatus: done\r\n---\r\n# A\r\nx");
+        assert_eq!(set("# A\r\nx\r\n"), "---\r\nstatus: done\r\n---\r\n# A\r\nx\r\n");
+        assert_eq!(set("# A\n"), "---\nstatus: done\n---\n# A\n");
+        assert_eq!(set("\u{feff}---\n---\n# A"), "\u{feff}---\nstatus: done\n---\n# A");
+        assert_eq!(set("---\nstatus: later\n---\n# A\n---\nstatus: x\n"), "---\nstatus: done\n---\n# A\n---\nstatus: x\n");
+        assert_eq!(rewrite_status("---\nstatus: todo\n# A", Status::Done), None);
+        // The first line's ending wins in a mixed file; a bare \r does not end a line, as in parse_phase.
+        assert_eq!(set("---\n---\n# A\r\nx"), "---\nstatus: done\n---\n# A\r\nx");
+        assert_eq!(rewrite_status("---\nstatus: todo\n---\r", Status::Done), None);
     }
 
     #[test]

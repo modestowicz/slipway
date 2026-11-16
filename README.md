@@ -147,6 +147,42 @@ curl -s -X POST localhost:5173/api/projects/1/features \
   -d '{"name": "layout-mode", "path": "/repo/worktrees/layout-mode", "description": "Layout mode toggle", "metadata": {"branch": "feat/layout-mode"}}'
 ```
 
+## CLI for agents on markdown backlogs
+
+`slipway` is the command line side of the coming markdown backlog (`PLAN.md`): it checks backlog files in a feature worktree and sets phase status. It works on files only and does not need the Node app.
+
+Install (needs a Rust toolchain; it has no GUI dependencies, so it builds headless in agent containers):
+
+```sh
+cargo install --path crates/slipway-cli
+```
+
+```sh
+slipway check [dir]              # default ./backlog; prints file: error lines, exit 1 if any
+slipway status <file> <status>   # todo, inprogress, blocked or done; rewrites only the status line
+slipway hook                     # Claude Code PostToolUse hook, see below
+```
+
+- `check` treats each subfolder of `dir` as a feature: `meta.md` must exist and be non-empty, and each other `.md` file must be a valid phase (`<number>-<slug>.md`, optional `status:` frontmatter, a `# ` heading, no duplicate numbers).
+- `status` keeps the body and the file's line endings. It adds the frontmatter if there is none, and fixes an unknown status. It refuses, and leaves the file as it is, if the result would still be an invalid phase. It writes atomically (temp file, then rename).
+- `hook` reads the hook JSON on stdin and takes `tool_input.file_path`. If the file is under a `backlog/` folder at a worktree root (next to `.git`), it checks that folder. On errors it prints them to stderr and exits 2, so Claude Code sends them back to the agent. Otherwise it exits 0. Unreadable input exits 1.
+
+Hook entry for `settings.json`:
+
+```json
+{ "hooks": { "PostToolUse": [{ "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "slipway hook" }] }] } }
+```
+
+Snippet for a project's CLAUDE.md:
+
+```markdown
+## Backlog
+- This feature's plan is `backlog/<feature>/meta.md`; its phases are `backlog/<feature>/<number>-<slug>.md`. Edit them directly.
+- A phase file starts with an optional `status:` frontmatter, then a `# Name` heading and the description.
+- Change status with `slipway status <file> <todo|inprogress|blocked|done>`.
+- Set a phase to `done` in the same commit as the code that completes it.
+```
+
 ## Project layout
 
 ```
@@ -159,10 +195,11 @@ web/style.css
 tests/api.test.js     # API tests: server on a free port with a temp DB
 tests/ui/             # UI tests over CDP
 Cargo.toml            # Rust workspace for the coming Tauri app (see PLAN.md)
-crates/slipway-core/  # reads a repos folder of markdown backlogs: names, phase parsing, validation, scan
+crates/slipway-core/  # markdown backlogs: names, phase parsing, validation, scan, check, atomic write, status rewrite
+crates/slipway-cli/   # `slipway` binary: check, status, hook
 ```
 
-`crates/slipway-core` is the start of the move to a Tauri app on markdown files (`PLAN.md`). It is not used by the Node app yet. `cargo test` runs its tests; each makes a temp repos folder with real git repos and worktrees.
+The crates are the start of the move to a Tauri app on markdown files (`PLAN.md`). The Node app does not use them. `cargo test` runs their tests; the core tests make a temp repos folder with real git repos and worktrees, the CLI tests run the built `slipway` binary on temp folders.
 
 The server uses built-in modules only (`node:http`, `node:sqlite`, `node:fs`, `node:path`). The UI is vanilla JS with no build step.
 `web/shared/rules.js` is the single source of validation. The UI runs it for early feedback; the server runs it on every write.

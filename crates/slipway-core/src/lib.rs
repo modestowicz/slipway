@@ -1,10 +1,12 @@
-//! Read side of Slipway: names, phase files and the scan of a repos folder.
+//! Slipway core: names, phase files, the scan of a repos folder, and the status rewrite.
 
 mod phase;
 mod scan;
+mod write;
 
-pub use phase::{Phase, Status, parse_phase, sort_phases};
-pub use scan::{Feature, Project, scan, scan_project};
+pub use phase::{Phase, Status, parse_phase, rewrite_status, sort_phases};
+pub use scan::{Feature, Project, check, scan, scan_project};
+pub use write::{set_status, write_atomic};
 
 /// A project or feature name that is a valid folder and branch name on every platform.
 pub fn valid_name(name: &str) -> bool {

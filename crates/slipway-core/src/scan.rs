@@ -46,6 +46,23 @@ pub fn scan_project(repos: &Path, name: &str) -> io::Result<Option<Project>> {
     read_project(repos, name, &list_dirs(repos)?)
 }
 
+/// Errors in a backlog folder as `(file, error)`: each subfolder is checked as a feature.
+pub fn check(backlog: &Path) -> io::Result<Vec<(PathBuf, String)>> {
+    let mut errors = Vec::new();
+    for (name, dir) in list_dirs(backlog)? {
+        let feature = read_feature(&name, backlog, &dir)?;
+        if let Some(e) = feature.error {
+            errors.push((dir.join("meta.md"), e));
+        }
+        for phase in feature.phases {
+            if let Some(e) = phase.error {
+                errors.push((dir.join(phase.file), e));
+            }
+        }
+    }
+    Ok(errors)
+}
+
 /// Subfolders with UTF-8 names, sorted by name.
 fn list_dirs(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
     let mut dirs = Vec::new();

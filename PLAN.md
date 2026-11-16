@@ -96,7 +96,7 @@ scripts/export-db.js       # one-off Node export from SQLite
 - `slipway-core` depends only on `serde` and `notify` (with `notify-debouncer-mini`); `tempfile` as a dev-dependency.
 - `src-tauri` adds `portable-pty` for the terminal (section 7). It stays out of `slipway-core`, so the CLI does not pull it in.
 - xterm.js and its fit addon are vendored in `web/vendor/xterm/` (UMD build and CSS, pinned version), so the UI keeps no build step.
-- The CLI depends only on `slipway-core`, so it builds without the GUI libraries (WebKitGTK) and runs headless in agent containers.
+- The CLI depends only on `slipway-core` and `serde_json` (hook input), so it builds without the GUI libraries (WebKitGTK) and runs headless in agent containers.
 - Atomic write: temp file in the same folder, then `std::fs::rename` (replaces the target on every platform).
 
 ## 5. CLI: `slipway`

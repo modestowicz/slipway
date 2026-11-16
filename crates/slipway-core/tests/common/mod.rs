@@ -1,4 +1,5 @@
 //! Shared fixture: a temp repos folder with real git repos and worktrees.
+#![allow(dead_code)] // each test binary uses only part of the fixture
 
 use std::fs;
 use std::path::{Path, PathBuf};
