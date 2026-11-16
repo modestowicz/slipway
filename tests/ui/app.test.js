@@ -231,3 +231,53 @@ test('the feature form shows the worktree path and creates a worktree on the boa
   assert.ok(existsSync(join(repos, 'Created-first/.git')));
   assert.equal(git('-C', 'Created-first', 'branch', '--show-current').trim(), 'first');
 });
+
+// Types into the focused element with real key events. Each item is a key string, or an array of keys held together.
+const type = (...keys) => wd('POST', `/session/${session}/actions`, { actions: [{ type: 'key', id: 'keyboard', actions:
+  keys.flatMap(k => (Array.isArray(k) ? [...k.map(value => ({ type: 'keyDown', value })), ...k.toReversed().map(value => ({ type: 'keyUp', value }))]
+    : [...k].flatMap(value => [{ type: 'keyDown', value }, { type: 'keyUp', value }]))) }] });
+const ENTER = '';
+const CTRL = '';
+
+// The terminal's screen lines, trailing spaces trimmed.
+const screen = () => run(`return [...document.querySelectorAll('.terminal .xterm-rows > div')].map(r => r.textContent.trimEnd())`);
+const untilScreen = (line, count = 1) => until(`return [...document.querySelectorAll('.terminal .xterm-rows > div')]
+  .filter(r => r.textContent.trimEnd() === arguments[0]).length === arguments[1]`, line, count);
+
+test('the header field saves the terminal command and shows the Terminal button', async () => {
+  await navigate('#/projects/Example/features/new-feature');
+  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'new-feature'`);
+  assert.equal(await run(`return document.getElementById('show-terminal')`), null);
+  await run(`const c = document.getElementById('terminal-command');
+    c.value = 'pwd; echo ready; cat; exit 3';
+    c.dispatchEvent(new Event('change'))`);
+  await until(`return document.getElementById('show-terminal')`);
+  const config = JSON.parse(readFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), 'utf8'));
+  assert.deepEqual(config.terminal_commands, { Example: 'pwd; echo ready; cat; exit 3' });
+});
+
+test('Terminal runs the command in the feature worktree and echoes typed input', async () => {
+  await run(`document.getElementById('show-terminal').click()`);
+  await untilScreen('ready');
+  assert.ok((await screen()).includes(join(repos, 'Example-new-feature')));
+  assert.equal(await run(`return document.querySelector('.board')`), null);
+  await type('hello', ENTER);
+  // Once from the PTY echo, once from cat.
+  await untilScreen('hello', 2);
+});
+
+test('switching to the backlog and back keeps the process and its output', async () => {
+  await run(`document.getElementById('show-backlog').click()`);
+  await until(`return document.querySelector('.board')`);
+  await run(`document.getElementById('show-terminal').click()`);
+  await untilScreen('hello', 2);
+  await type('again', ENTER);
+  await untilScreen('again', 2);
+});
+
+test('exit shows the code, and Terminal starts a new process', async () => {
+  await type([CTRL, 'd']);
+  await untilScreen('[process exited with code 3]');
+  await run(`document.getElementById('show-terminal').click()`);
+  await untilScreen('ready', 2);
+});

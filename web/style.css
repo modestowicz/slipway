@@ -119,6 +119,9 @@ header h1 img { border-radius: 7px; box-shadow: var(--shadow); }
 .project-picker { display: flex; align-items: center; gap: 8px; margin-right: 4px; }
 .project-picker span { color: var(--muted); font-size: 13px; font-weight: 500; }
 .project-picker select { min-width: 180px; }
+.terminal-command { display: flex; align-items: center; gap: 8px; }
+.terminal-command span { color: var(--muted); font-size: 13px; font-weight: 500; }
+.terminal-command input { width: 160px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 12.5px; }
 
 .banner {
   position: fixed;
@@ -178,7 +181,21 @@ main { flex: 1; min-width: 0; padding: 28px 32px 40px; }
 .tabs a { padding: 8px 14px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); font-weight: 600; text-decoration: none; }
 .tabs a:hover { color: var(--text); }
 .tabs a.selected { color: var(--accent); border-bottom-color: var(--accent); }
-.feature-head { margin-bottom: 28px; max-width: 900px; }
+.feature-head { margin-bottom: 28px; }
+.feature-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.view-switch { display: flex; }
+.view-switch button { border-radius: 0; box-shadow: none; }
+.view-switch button:first-child { border-radius: 8px 0 0 8px; }
+.view-switch button:last-child { border-radius: 0 8px 8px 0; margin-left: -1px; }
+.view-switch button.selected { background: var(--accent-soft); color: var(--accent); }
+.terminal {
+  height: calc(100vh - var(--header-h) - 300px);
+  min-height: 300px;
+  padding: 8px;
+  border-radius: var(--radius);
+  background: #000;
+  overflow: hidden;
+}
 .feature-head h2 { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; }
 .feature-head code {
   display: inline-block;
@@ -190,7 +207,7 @@ main { flex: 1; min-width: 0; padding: 28px 32px 40px; }
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-.feature-head p { margin-top: 12px; font-size: 15px; color: var(--muted); white-space: pre-wrap; }
+.feature-head p { max-width: 900px; margin-top: 12px; font-size: 15px; color: var(--muted); white-space: pre-wrap; }
 
 /* --- Board --- */
 

@@ -6,7 +6,10 @@
   <title>Slipway</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <meta name="theme-color" content="#5b7cfa">
+  <link rel="stylesheet" href="vendor/xterm/xterm.css">
   <link rel="stylesheet" href="style.css">
+  <script src="vendor/xterm/xterm.js"></script>
+  <script src="vendor/xterm/addon-fit.js"></script>
   <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -14,6 +17,7 @@
     <h1><img src="icon.svg" alt="" width="28" height="28"> Slipway</h1>
     <div class="toolbar">
       <label class="project-picker"><span>Project</span> <select id="project-select"></select></label>
+      <label class="terminal-command"><span>Terminal</span> <input id="terminal-command" placeholder="command" autocomplete="off" spellcheck="false"></label>
       <button type="button" id="new-project">New project</button>
       <button type="button" id="repo-dir">Repos folder</button>
     </div>

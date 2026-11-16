@@ -107,6 +107,15 @@ URL hash routes: `#/projects/<name>/features/<name>` and `#/projects/<name>/arch
 The board updates live: the app watches the repos folder and emits a `change` event with `{project}` about 150 ms after files settle, and the UI reloads. It also rereads the files when its window gets focus or the page reloads.
 It watches `backlog/` in each folder of the repos folder recursively, a folder without `backlog/` yet non-recursively (to pick up a new one), and the repos folder itself for new folders; never whole worktrees, so `node_modules` or `target` churn is not watched (on macOS FSEvents still delivers it to the app, which drops it).
 
+### Terminal
+
+Each project can have a terminal command, for example `aicode`, set in the **Terminal** field in the header (empty removes it). In a feature view, the **Terminal** button replaces the board with a terminal (xterm.js) running that command; **Backlog** switches back. The buttons show only when the project has a command.
+
+- The process runs in a PTY in the feature worktree with `TERM=xterm-256color`: on macOS and Linux as `$SHELL -l -c '<command>'` (falling back to `/bin/sh`), so your login `PATH` applies; on Windows as `cmd /c <command>` through ConPTY. The command is your own config, so unlike git it runs through a shell on purpose.
+- One process per feature. It keeps running while you look at the backlog or another feature, and the terminal keeps its screen.
+- When it exits, the terminal shows the exit code, and **Terminal** starts a new process.
+- All processes are killed when the app quits.
+
 Creating, the only git writes Slipway makes:
 
 - Project: `git init -b main <repos>/<Project>`, write `backlog/meta.md`, `git commit --allow-empty -m "Initialize <Project>"`. The commit is empty; backlog files go in with the code. If a step fails, the new folder is removed.
@@ -114,7 +123,7 @@ Creating, the only git writes Slipway makes:
 - Git runs as the `git` binary without a shell, so your git config applies (an empty `user.name` makes the project commit fail). It is looked up in `PATH`, then `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, since an app started from Finder or the Dock does not get the shell's `PATH`.
 - The app never deletes projects or features; remove them with git.
 
-The repos folder is stored in `<app_config_dir>/config.json` as `{"repo_dir": "..."}` (on Linux `~/.config/com.modestowicz.slipway/`). The file is read on every command, so a hand edit applies at once, and the watcher moves to the new folder.
+The repos folder and the terminal commands are stored in `<app_config_dir>/config.json` as `{"repo_dir": "...", "terminal_commands": {"<Project>": "aicode"}}` (on Linux `~/.config/com.modestowicz.slipway/`). The terminal command is per machine, so it is not in `meta.md`. The file is read on every command, so a hand edit applies at once, and the watcher moves to the new folder.
 
 Commands, callable from the devtools console with `window.__TAURI__.core.invoke(name, args)`. Errors reject with a string.
 
@@ -122,12 +131,18 @@ Commands, callable from the devtools console with `window.__TAURI__.core.invoke(
 |---|---|---|
 | `get_repo_dir` | | path or `null` |
 | `set_repo_dir` | `path` | saves it and watches it; error if it is not an absolute path to a folder. A broken config file is replaced |
-| `list_projects` | | `[{name, description}]` |
+| `list_projects` | | `[{name, description, terminal_command?}]` |
+| `set_terminal_command` | `project, command` | saves it in the config; empty removes it |
+| `terminal_open` | `project, feature, cols, rows, onData` | starts the process unless one runs for this feature, then streams its output as raw bytes (`ArrayBuffer`) to the `onData` channel, replacing an earlier channel |
+| `terminal_write` | `project, feature, data` | sends input to the process |
+| `terminal_resize` | `project, feature, cols, rows` | resizes the PTY |
 | `create_project` | `name, description` | path of the new repo; error if the folder exists |
 | `list_features` | `project` | open features `[{name, description, path, error?}]` |
 | `create_feature` | `project, name, description` | path of the new worktree; error if the folder or branch exists or the description is empty |
 | `get_feature` | `project, feature` | open feature with `phases: [{file, name, description, status, updated_at, error?}]` in order |
 | `get_archive` | `project` | merged features with `phases` in order, without `status` |
+
+Events: `change` with `{project}` after a change on disk, and `terminal_exit` with `{project, feature, code}` when a terminal process exits.
 
 ## Tests
 
@@ -136,7 +151,7 @@ cargo test        # slipway-core and slipway-cli; needs git
 npm run test:ui   # builds the debug app (`tauri build --debug --no-bundle`), then drives it with tauri-driver; Linux only
 ```
 
-The UI tests need `tauri-driver` (`cargo install tauri-driver`), `WebKitWebDriver` and a display. They start `tauri-driver` on port 4444 with a temp `XDG_CONFIG_HOME`, and make a temp repos folder with real git repos and worktrees.
+The UI tests need `tauri-driver` (`cargo install tauri-driver`), `WebKitWebDriver` and a display. They start `tauri-driver` on port 4444 with a temp `XDG_CONFIG_HOME`, and make a temp repos folder with real git repos and worktrees. The terminal tests run a fake command (`pwd; echo ready; cat; exit 3`) and type with WebDriver key actions.
 
 ## Project layout
 
@@ -144,12 +159,22 @@ The UI tests need `tauri-driver` (`cargo install tauri-driver`), `WebKitWebDrive
 Cargo.toml             # workspace: crates/*, src-tauri
 crates/slipway-core/   # names, phase parsing, validation, scan, check, atomic write, status rewrite, git create, watcher; no Tauri
 crates/slipway-cli/    # `slipway` binary: check, status, hook
-src-tauri/             # Tauri v2 app: config file, commands over slipway-core, `change` event
+src-tauri/             # Tauri v2 app: config file, commands over slipway-core, `change` event, terminals (portable-pty)
 web/index.html         # single page, loaded by the app; no build step
-web/app.js             # UI state, routes, board, archive, create forms
-web/api.js             # the only module that talks to the backend (invoke, listen, dialog)
+web/app.js             # UI state, routes, board, archive, create forms, terminal view
+web/api.js             # the only module that talks to the backend (invoke, listen, dialog, channels)
 web/style.css
+web/vendor/xterm/      # xterm.js and its fit addon, vendored UMD builds; versions in VERSIONS
 tests/ui/              # UI tests over tauri-driver
 ```
 
-`src-tauri` has no tests of its own (the commands are thin) and is not a default workspace member.
+`src-tauri` has no tests of its own (the commands are thin) and is not a default workspace member. `portable-pty` stays in `src-tauri`, so the CLI builds without it.
+
+## Known limits
+
+- The CLI must be on the agent's `PATH`. An agent in a container needs it built there (`cargo install`); otherwise hand edits plus the error icons in the app still work.
+- Worktrees outside the repos folder, or not named `<Project>-<feature>`, are not found.
+- UI tests run only on Linux (WebKitGTK). WKWebView (macOS) and WebView2 (Windows) are checked by hand: the folder picker, git lookup from a Finder or Start menu launch, file watching, and the terminal.
+- macOS asks for folder access the first time the app reads a repos folder under `~/Documents`, `~/Desktop` or `~/Downloads`. A sandboxed build (Mac App Store) cannot read arbitrary folders; distribute unsandboxed.
+- Code signing, notarization, installers and auto-update are out of scope.
+- Terminal: reloading the webview loses the terminal's screen; the process keeps running, and new output shows after **Terminal** reattaches. Clipboard keys (Cmd+C/V in WKWebView), image paste into Claude Code and ConPTY on Windows are checked by hand. A background process that keeps the PTY open delays the exit message until it ends.

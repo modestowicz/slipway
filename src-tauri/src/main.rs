@@ -3,20 +3,27 @@
 // No console window next to the app on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::thread;
 
+use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use slipway_core::{Feature, Project, Watcher, scan, scan_project, valid_name, write_atomic};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
 #[derive(Default, Serialize, Deserialize)]
 struct Config {
     #[serde(skip_serializing_if = "Option::is_none")]
     repo_dir: Option<PathBuf>,
+    /// Project name to the command its terminal runs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    terminal_commands: BTreeMap<String, String>,
 }
 
 fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -31,6 +38,13 @@ fn read_config(app: &AppHandle) -> Result<Config, String> {
         Err(e) => Err(format!("{}: {e}", path.display())),
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display())),
     }
+}
+
+fn write_config(app: &AppHandle, config: &Config) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(config).map_err(|e| e.to_string())?;
+    let file = config_path(app)?;
+    fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
+    write_atomic(&file, &json).map_err(|e| e.to_string())
 }
 
 /// The watcher on the repos folder it watches.
@@ -85,10 +99,7 @@ fn set_repo_dir(app: AppHandle, path: PathBuf) -> Result<(), String> {
     // A broken config file is replaced, so picking a folder always recovers.
     let mut config = read_config(&app).unwrap_or_default();
     config.repo_dir = Some(path.clone());
-    let json = serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?;
-    let file = config_path(&app)?;
-    fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
-    write_atomic(&file, &json).map_err(|e| e.to_string())?;
+    write_config(&app, &config)?;
     watch(&app, &path);
     Ok(())
 }
@@ -96,7 +107,119 @@ fn set_repo_dir(app: AppHandle, path: PathBuf) -> Result<(), String> {
 #[tauri::command(async)]
 fn list_projects(app: AppHandle) -> Result<Vec<Value>, String> {
     let projects = scan(&repo_dir(&app)?).map_err(|e| e.to_string())?;
-    Ok(projects.into_iter().map(|p| json!({"name": p.name, "description": p.description})).collect())
+    let mut commands = read_config(&app)?.terminal_commands;
+    Ok(projects
+        .into_iter()
+        .map(|p| {
+            let mut v = json!({"name": p.name, "description": p.description});
+            if let Some(c) = commands.remove(&p.name) {
+                v["terminal_command"] = c.into();
+            }
+            v
+        })
+        .collect())
+}
+
+#[tauri::command(async)]
+fn set_terminal_command(app: AppHandle, project: String, command: String) -> Result<(), String> {
+    if !valid_name(&project) {
+        return Err(format!("invalid project name: {project}"));
+    }
+    let mut config = read_config(&app)?;
+    match command.trim() {
+        "" => config.terminal_commands.remove(&project),
+        c => config.terminal_commands.insert(project, c.to_string()),
+    };
+    write_config(&app, &config)
+}
+
+/// A process in a PTY, one per feature.
+struct Terminal {
+    master: Box<dyn MasterPty + Send>,
+    writer: Box<dyn Write + Send>,
+    killer: Box<dyn ChildKiller + Send + Sync>,
+    /// Swapped when the UI reattaches, for example after a webview reload.
+    output: Arc<Mutex<Channel>>,
+}
+
+/// Running terminals by `(project, feature)`.
+#[derive(Default)]
+struct Terminals(Mutex<HashMap<(String, String), Terminal>>);
+
+fn pty_size(cols: u16, rows: u16) -> PtySize {
+    PtySize { cols, rows, pixel_width: 0, pixel_height: 0 }
+}
+
+/// The project's command, run through the user's shell on purpose: it is the user's own config.
+fn shell_command(command: &str) -> CommandBuilder {
+    if cfg!(windows) {
+        let mut cmd = CommandBuilder::new("cmd");
+        cmd.args(["/c", command]);
+        return cmd;
+    }
+    let shell = std::env::var_os("SHELL").filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
+    let mut cmd = CommandBuilder::new(shell);
+    // A login shell, so the user's login PATH applies when the app starts from Finder or the Dock.
+    cmd.args(["-l", "-c", command]);
+    cmd
+}
+
+#[tauri::command(async)]
+fn terminal_open(
+    app: AppHandle,
+    project: String,
+    feature: String,
+    cols: u16,
+    rows: u16,
+    on_data: Channel,
+) -> Result<(), String> {
+    let state = app.state::<Terminals>();
+    let mut terminals = state.0.lock().unwrap();
+    let key = (project, feature);
+    if let Some(t) = terminals.get(&key) {
+        *t.output.lock().unwrap() = on_data;
+        return Ok(());
+    }
+    let (project, feature) = &key;
+    let command = read_config(&app)?
+        .terminal_commands
+        .remove(project)
+        .ok_or_else(|| format!("no terminal command for {project}"))?;
+    let path = get_feature(app.clone(), project.clone(), feature.clone())?.path;
+
+    let pair = native_pty_system().openpty(pty_size(cols, rows)).map_err(|e| e.to_string())?;
+    let mut cmd = shell_command(&command);
+    cmd.cwd(path);
+    cmd.env("TERM", "xterm-256color");
+    let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+    // Only the child keeps the slave open, so the reader ends when the child's side closes.
+    drop(pair.slave);
+    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    let killer = child.clone_killer();
+    let output = Arc::new(Mutex::new(on_data));
+
+    let out = output.clone();
+    let reading = thread::spawn(move || {
+        let mut buf = [0; 8192];
+        // Raw bytes: the UI decodes them, so a character split across reads stays intact.
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            let _ = out.lock().unwrap().send(InvokeResponseBody::Raw(buf[..n].to_vec()));
+        }
+    });
+    let handle = app.clone();
+    let k = key.clone();
+    thread::spawn(move || {
+        let code = child.wait().map_or(1, |s| s.exit_code());
+        // Dropping the master ends the reader on Windows (ConPTY); on Unix it drains what is left first.
+        handle.state::<Terminals>().0.lock().unwrap().remove(&k);
+        let _ = reading.join();
+        let _ = handle.emit("terminal_exit", json!({"project": k.0, "feature": k.1, "code": code}));
+    });
+
+    // The waiter's remove blocks on this lock until the insert is done.
+    terminals.insert(key, Terminal { master: pair.master, writer, killer, output });
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -136,6 +259,22 @@ fn get_archive(app: AppHandle, project: String) -> Result<Value, String> {
 }
 
 #[tauri::command(async)]
+fn terminal_write(app: AppHandle, project: String, feature: String, data: String) -> Result<(), String> {
+    let state = app.state::<Terminals>();
+    let mut terminals = state.0.lock().unwrap();
+    let t = terminals.get_mut(&(project, feature)).ok_or("terminal not running")?;
+    t.writer.write_all(data.as_bytes()).and_then(|()| t.writer.flush()).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn terminal_resize(app: AppHandle, project: String, feature: String, cols: u16, rows: u16) -> Result<(), String> {
+    let state = app.state::<Terminals>();
+    let terminals = state.0.lock().unwrap();
+    let t = terminals.get(&(project, feature)).ok_or("terminal not running")?;
+    t.master.resize(pty_size(cols, rows)).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
 fn create_project(app: AppHandle, name: String, description: String) -> Result<PathBuf, String> {
     slipway_core::create_project(&repo_dir(&app)?, &name, &description)
 }
@@ -149,16 +288,28 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Watching::default())
+        .manage(Terminals::default())
         .invoke_handler(tauri::generate_handler![
             get_repo_dir,
             set_repo_dir,
             list_projects,
+            set_terminal_command,
+            terminal_open,
+            terminal_write,
+            terminal_resize,
             create_project,
             list_features,
             create_feature,
             get_feature,
             get_archive
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Slipway");
+        .build(tauri::generate_context!())
+        .expect("error while running Slipway")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                for t in app.state::<Terminals>().0.lock().unwrap().values_mut() {
+                    let _ = t.killer.kill();
+                }
+            }
+        });
 }

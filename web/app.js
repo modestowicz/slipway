@@ -30,6 +30,64 @@ function go(hash = '') {
   else location.hash = hash;
 }
 
+// --- Terminal ---
+
+// Per feature key `<project>/<feature>`: the xterm instance, kept across renders and feature switches.
+const terminals = new Map();
+// Feature keys whose view shows the terminal instead of the backlog.
+const terminalShown = new Set();
+const featureKey = (project, feature) => `${project}/${feature}`;
+
+function terminalFor(project, feature) {
+  const key = featureKey(project, feature);
+  let t = terminals.get(key);
+  if (t) return t;
+  const term = new Terminal({ cursorBlink: true, fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 13 });
+  const fit = new FitAddon.FitAddon();
+  term.loadAddon(fit);
+  t = { term, fit, el: h('div', { class: 'terminal' }), opened: false, running: false };
+  term.onData(data => { if (t.running) api.terminalWrite(project, feature, data).catch(() => {}); });
+  term.onResize(({ cols, rows }) => { if (t.running) api.terminalResize(project, feature, cols, rows).catch(() => {}); });
+  // Fit only while shown: a detached element measures 0 and would shrink the PTY.
+  new ResizeObserver(() => { if (t.el.isConnected && t.el.offsetWidth) t.fit.fit(); }).observe(t.el);
+  terminals.set(key, t);
+  return t;
+}
+
+// Called once the terminal's element is in the page. Starts the process if none runs for this feature.
+async function attachTerminal(project, feature) {
+  const t = terminalFor(project, feature);
+  if (!t.opened) {
+    t.term.open(t.el);
+    t.opened = true;
+  }
+  t.fit.fit();
+  if (t.running) return;
+  t.running = true;
+  try {
+    await api.terminalOpen(project, feature, t.term.cols, t.term.rows, data => t.term.write(data));
+  } catch (err) {
+    t.running = false;
+    t.term.write(`\r\n[could not start: ${message(err)}]\r\n`);
+  }
+}
+
+function showTerminal(show) {
+  const key = featureKey(state.project.name, state.feature.name);
+  if (show) terminalShown.add(key);
+  else terminalShown.delete(key);
+  render();
+  // Queued after the render's attach, which opens the terminal.
+  if (show) queueMicrotask(() => terminalFor(state.project.name, state.feature.name).term.focus());
+}
+
+api.onTerminalExit(({ project, feature, code }) => {
+  const t = terminals.get(featureKey(project, feature));
+  if (!t?.running) return;
+  t.running = false;
+  t.term.write(`\r\n[process exited with code ${code}]\r\n`);
+});
+
 let errorTimer;
 function showError(message) {
   $('error').textContent = message;
@@ -146,9 +204,12 @@ function openCreate(kind) {
 let projectOptionsKey = '';
 
 function render() {
+  // A re-render moves the terminal element, which drops its focus: give it back.
+  const focused = document.activeElement;
   renderHeader();
   renderSidebar();
   renderMain();
+  if (focused?.isConnected && document.activeElement !== focused) focused.focus();
 }
 
 function renderHeader() {
@@ -164,6 +225,19 @@ function renderHeader() {
   $('repo-dir').hidden = !state.repoDir;
   $('new-project').hidden = !state.repoDir;
   $('repo-dir').title = state.repoDir ?? '';
+  const command = $('terminal-command');
+  command.parentElement.hidden = !state.project;
+  // Leave the field alone while the user types in it.
+  if (document.activeElement !== command) command.value = state.project?.terminal_command ?? '';
+}
+
+async function saveTerminalCommand() {
+  try {
+    await api.setTerminalCommand(state.project.name, $('terminal-command').value);
+    load();
+  } catch (err) {
+    showError(`Could not save the terminal command: ${message(err)}`);
+  }
 }
 
 function errorIcon(error) {
@@ -202,13 +276,25 @@ function renderMain() {
 }
 
 function renderBoard() {
-  const { feature } = state;
+  const { project, feature } = state;
   if (!feature) return [h('div', { class: 'empty' }, h('p', {}, 'No open features in this project.'))];
-  return [
-    h('div', { class: 'feature-head' },
+  const hasCommand = !!project.terminal_command;
+  const terminal = hasCommand && terminalShown.has(featureKey(project.name, feature.name));
+  const head = h('div', { class: 'feature-head' },
+    h('div', { class: 'feature-title' },
       h('h2', {}, feature.name, errorIcon(feature.error)),
-      h('code', {}, feature.path),
-      feature.description && h('p', {}, feature.description)),
+      hasCommand && h('div', { class: 'view-switch', role: 'group' },
+        h('button', { type: 'button', id: 'show-backlog', class: terminal ? '' : 'selected', onclick: () => showTerminal(false) }, 'Backlog'),
+        h('button', { type: 'button', id: 'show-terminal', class: terminal ? 'selected' : '', onclick: () => showTerminal(true) }, 'Terminal'))),
+    h('code', {}, feature.path),
+    !terminal && feature.description && h('p', {}, feature.description));
+  if (terminal) {
+    const t = terminalFor(project.name, feature.name);
+    queueMicrotask(() => attachTerminal(project.name, feature.name));
+    return [head, t.el];
+  }
+  return [
+    head,
     feature.phases.length ? '' : h('div', { class: 'empty' }, h('p', {}, 'No phases yet.')),
     h('div', { class: 'board' }, STATUSES.map(renderColumn)),
   ];
@@ -250,6 +336,7 @@ function renderArchive() {
 $('project-select').addEventListener('change', e => go(projectHash(e.target.value)));
 $('repo-dir').addEventListener('click', pickRepoDir);
 $('new-project').addEventListener('click', () => openCreate('project'));
+$('terminal-command').addEventListener('change', saveTerminalCommand);
 addEventListener('hashchange', load);
 // Pick up hand edits when the window gets focus again.
 addEventListener('focus', load);
