@@ -6,7 +6,7 @@ See `README.md` for the API, data model and design constraints. Keep the README 
 
 The agent runs inside a Docker container. Chrome runs on the host.
 
-- `npm test`: API tests. Each test starts the server on a free port with a temp DB.
+- `npm test`: API tests and the export script test. Each API test starts the server on a free port with a temp DB.
 - `npm run test:ui`: UI tests through Playwright over CDP. The container environment already sets everything they need:
   - `CHROME_CDP_HOST=host.docker.internal`, `CHROME_CDP_PORT=9222`: Chrome on the host.
   - `DEV_SERVER_URL=http://localhost:5629`: the host's port 5629 maps to the container's port 5173. Chrome opens the app through this URL.
