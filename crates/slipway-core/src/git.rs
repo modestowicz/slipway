@@ -17,7 +17,7 @@ pub fn find_git() -> Option<PathBuf> {
 }
 
 /// Runs git without a shell, so the user's git config applies. The error is git's stderr.
-fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+fn git(dir: &Path, args: &[&str]) -> Result<(), String> {
     let bin = find_git().ok_or("git not found in PATH, /opt/homebrew/bin, /usr/local/bin or /usr/bin")?;
     let mut cmd = Command::new(bin);
     cmd.arg("-C").arg(dir).args(args);
@@ -31,7 +31,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(if err.is_empty() { format!("git {} failed", args.join(" ")) } else { err });
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(())
 }
 
 /// `git init -b main <repos>/<name>`, `backlog/meta.md` and the empty initial commit.
@@ -41,9 +41,11 @@ pub fn create_project(repos: &Path, name: &str, description: &str) -> Result<Pat
         return Err(format!("invalid project name: {name}"));
     }
     let root = repos.join(name);
-    if root.exists() {
-        return Err(format!("folder exists: {}", root.display()));
-    }
+    // Creating the folder here, not in git init, makes sure the cleanup below only removes a folder this call made.
+    fs::create_dir(&root).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => format!("folder exists: {}", root.display()),
+        _ => e.to_string(),
+    })?;
     let result = (|| {
         git(repos, &["init", "-q", "-b", "main", name])?;
         let backlog = root.join("backlog");
@@ -58,7 +60,7 @@ pub fn create_project(repos: &Path, name: &str, description: &str) -> Result<Pat
     Ok(root)
 }
 
-/// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md`.
+/// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md`. Git refuses an existing branch.
 pub fn create_feature(repos: &Path, project: &str, name: &str, description: &str) -> Result<PathBuf, String> {
     if !valid_name(project) {
         return Err(format!("invalid project name: {project}"));
@@ -79,9 +81,6 @@ pub fn create_feature(repos: &Path, project: &str, name: &str, description: &str
     let worktree = repos.join(format!("{project}-{name}"));
     if worktree.exists() {
         return Err(format!("folder exists: {}", worktree.display()));
-    }
-    if git(&root, &["branch", "--list", name])?.trim() != "" {
-        return Err(format!("branch exists: {name}"));
     }
     let path = worktree.to_str().ok_or("repos folder path is not UTF-8")?;
     git(&root, &["worktree", "add", "-q", "-b", name, path, "main"])?;

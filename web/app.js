@@ -114,9 +114,12 @@ function openCreate(kind) {
     try {
       if (isFeature) await api.createFeature(project, name.value, description.value);
       else await api.createProject(name.value, description.value);
+      // The user may have dismissed this form and opened another one meanwhile: leave that one alone.
+      if (!form.isConnected) return load();
       dialog.close();
       go(isFeature ? featureHash(project, name.value) : projectHash(name.value));
     } catch (err) {
+      if (!form.isConnected) return showError(message(err));
       // Git's stderr goes here, for example a missing user.name.
       error.textContent = message(err);
       error.hidden = false;
@@ -125,7 +128,7 @@ function openCreate(kind) {
     }
   }
 
-  dialog.replaceChildren(h('form', { class: `create ${kind}`, onsubmit: create },
+  const form = h('form', { class: `create ${kind}`, onsubmit: create },
     h('h2', {}, isFeature ? `New feature in ${project}` : 'New project'),
     h('label', {}, h('span', {}, 'Name'), name),
     path && h('div', { class: 'field' }, h('span', {}, 'Worktree'), path),
@@ -133,7 +136,8 @@ function openCreate(kind) {
     error,
     h('div', { class: 'actions' },
       h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'),
-      submit)));
+      submit));
+  dialog.replaceChildren(form);
   dialog.showModal();
 }
 

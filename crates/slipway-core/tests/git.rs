@@ -72,7 +72,7 @@ fn refuses_conflicts_and_bad_input() {
     assert!(err(create_project(r.path(), "a/b", "")).contains("invalid project name"));
     assert!(err(create_feature(r.path(), "Example", "a", "A")).contains("folder exists"));
     assert!(err(create_feature(r.path(), "Example", "taken", "T")).contains("folder exists"));
-    assert!(err(create_feature(r.path(), "Example", "b", "B")).contains("branch exists"));
+    assert!(err(create_feature(r.path(), "Example", "b", "B")).contains("already exists"));
     assert!(err(create_feature(r.path(), "Example", "merged", "M")).contains("already merged"));
     assert!(err(create_feature(r.path(), "Example", "c", " \n")).contains("description"));
     assert!(err(create_feature(r.path(), "Example", "con", "C")).contains("invalid feature name"));
