@@ -150,6 +150,14 @@ test('a reload shows a hand-edited phase file', async () => {
   assert.deepEqual(await board(), { todo: [], inprogress: ['Backend'], blocked: ['Bad'], done: ['Schema', 'UI'] });
 });
 
+test('an edit in a worktree shows on the open board without a reload', async () => {
+  await run('window.notReloaded = true');
+  write('Example-new-feature/backlog/new-feature/25-api.md', phase('inprogress', 'API'));
+  await until(`return document.querySelectorAll('.column.inprogress .card').length === 2`);
+  assert.deepEqual(await board(), { todo: [], inprogress: ['Backend', 'API'], blocked: ['Bad'], done: ['Schema', 'UI'] });
+  assert.equal(await run('return window.notReloaded'), true);
+});
+
 test('archive tab lists merged features with phases in order and no status', async () => {
   await run(`[...document.querySelectorAll('.tabs a')].find(a => a.textContent === 'Archive').click()`);
   await until(`return document.querySelector('.archived')`);

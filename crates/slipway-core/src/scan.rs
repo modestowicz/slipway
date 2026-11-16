@@ -64,7 +64,7 @@ pub fn check(backlog: &Path) -> io::Result<Vec<(PathBuf, String)>> {
 }
 
 /// Subfolders with UTF-8 names, sorted by name.
-fn list_dirs(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
+pub(crate) fn list_dirs(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
     let mut dirs = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -109,7 +109,7 @@ fn read_project(repos: &Path, name: &str, dirs: &[(String, PathBuf)]) -> io::Res
 
 /// The project a linked worktree belongs to, from the `gitdir:` line of its `.git` file.
 /// Matches path segments only: the path may come from another machine.
-fn worktree_project(worktree: &Path) -> Option<String> {
+pub(crate) fn worktree_project(worktree: &Path) -> Option<String> {
     let git = fs::read_to_string(worktree.join(".git")).ok()?;
     let gitdir = git.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
     let segs: Vec<&str> = gitdir.split(['/', '\\']).filter(|s| !s.is_empty()).collect();

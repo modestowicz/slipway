@@ -5,12 +5,13 @@
 
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use slipway_core::{Feature, Project, scan, scan_project, valid_name, write_atomic};
-use tauri::{AppHandle, Manager};
+use slipway_core::{Feature, Project, Watcher, scan, scan_project, valid_name, write_atomic};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Default, Serialize, Deserialize)]
 struct Config {
@@ -32,22 +33,48 @@ fn read_config(app: &AppHandle) -> Result<Config, String> {
     }
 }
 
+/// The watcher on the repos folder it watches.
+#[derive(Default)]
+struct Watching(Mutex<Option<(PathBuf, Watcher)>>);
+
+/// Watches `dir`, replacing a watcher on another folder. Called whenever the config is read, so the
+/// watcher follows hand edits too. A failed watch is retried on the next call.
+fn watch(app: &AppHandle, dir: &Path) {
+    let state = app.state::<Watching>();
+    let mut watching = state.0.lock().unwrap();
+    if watching.as_ref().is_some_and(|(d, _)| d == dir) {
+        return;
+    }
+    *watching = None;
+    let handle = app.clone();
+    match slipway_core::watch(dir, move |project| {
+        let _ = handle.emit("change", json!({ "project": project }));
+    }) {
+        Ok(w) => *watching = Some((dir.to_path_buf(), w)),
+        Err(e) => eprintln!("watching {}: {e}", dir.display()),
+    }
+}
+
 fn repo_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    read_config(app)?.repo_dir.ok_or_else(|| "no repos folder set".to_string())
+    let dir = read_config(app)?.repo_dir.ok_or_else(|| "no repos folder set".to_string())?;
+    watch(app, &dir);
+    Ok(dir)
 }
 
 fn project(app: &AppHandle, name: &str) -> Result<Project, String> {
     if !valid_name(name) {
         return Err(format!("invalid project name: {name}"));
     }
-    scan_project(&repo_dir(app)?, name)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("project not found: {name}"))
+    scan_project(&repo_dir(app)?, name).map_err(|e| e.to_string())?.ok_or_else(|| format!("project not found: {name}"))
 }
 
 #[tauri::command(async)]
 fn get_repo_dir(app: AppHandle) -> Result<Option<PathBuf>, String> {
-    Ok(read_config(&app)?.repo_dir)
+    let dir = read_config(&app)?.repo_dir;
+    if let Some(dir) = &dir {
+        watch(&app, dir);
+    }
+    Ok(dir)
 }
 
 #[tauri::command(async)]
@@ -57,11 +84,13 @@ fn set_repo_dir(app: AppHandle, path: PathBuf) -> Result<(), String> {
     }
     // A broken config file is replaced, so picking a folder always recovers.
     let mut config = read_config(&app).unwrap_or_default();
-    config.repo_dir = Some(path);
+    config.repo_dir = Some(path.clone());
     let json = serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?;
     let file = config_path(&app)?;
     fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
-    write_atomic(&file, &json).map_err(|e| e.to_string())
+    write_atomic(&file, &json).map_err(|e| e.to_string())?;
+    watch(&app, &path);
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -119,6 +148,7 @@ fn create_feature(app: AppHandle, project: String, name: String, description: St
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(Watching::default())
         .invoke_handler(tauri::generate_handler![
             get_repo_dir,
             set_repo_dir,

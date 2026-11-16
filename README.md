@@ -104,7 +104,8 @@ The first start shows a button that opens the native folder picker for the repos
 The project screen has two tabs: **Board** (open features in the sidebar, phases in four status columns) and **Archive** (merged features, phases as an ordered list without status). Cards are read-only.
 **New project** in the header and **New feature** in the sidebar open a create form (name, description; the feature form shows the new worktree path). Errors, including git's stderr, show in the form.
 URL hash routes: `#/projects/<name>/features/<name>` and `#/projects/<name>/archive`.
-The app rereads the files when its window gets focus or the page reloads.
+The board updates live: the app watches the repos folder and emits a `change` event with `{project}` about 150 ms after files settle, and the UI reloads. It also rereads the files when its window gets focus or the page reloads.
+It watches `backlog/` in each folder of the repos folder recursively, a folder without `backlog/` yet non-recursively (to pick up a new one), and the repos folder itself for new folders; never whole worktrees, so `node_modules` or `target` churn is not watched.
 
 Creating, the only git writes Slipway makes:
 
@@ -113,14 +114,14 @@ Creating, the only git writes Slipway makes:
 - Git runs as the `git` binary without a shell, so your git config applies (an empty `user.name` makes the project commit fail). It is looked up in `PATH`, then `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, since an app started from Finder or the Dock does not get the shell's `PATH`.
 - The app never deletes projects or features; remove them with git.
 
-The repos folder is stored in `<app_config_dir>/config.json` as `{"repo_dir": "..."}` (on Linux `~/.config/com.modestowicz.slipway/`). The file is read on every command, so a hand edit applies at once.
+The repos folder is stored in `<app_config_dir>/config.json` as `{"repo_dir": "..."}` (on Linux `~/.config/com.modestowicz.slipway/`). The file is read on every command, so a hand edit applies at once, and the watcher moves to the new folder.
 
 Commands, callable from the devtools console with `window.__TAURI__.core.invoke(name, args)`. Errors reject with a string.
 
 | Command | Args | Result |
 |---|---|---|
 | `get_repo_dir` | | path or `null` |
-| `set_repo_dir` | `path` | saves it; error if it is not an absolute path to a folder. A broken config file is replaced |
+| `set_repo_dir` | `path` | saves it and watches it; error if it is not an absolute path to a folder. A broken config file is replaced |
 | `list_projects` | | `[{name, description}]` |
 | `create_project` | `name, description` | path of the new repo; error if the folder exists |
 | `list_features` | `project` | open features `[{name, description, path, error?}]` |
@@ -141,9 +142,9 @@ The UI tests need `tauri-driver` (`cargo install tauri-driver`), `WebKitWebDrive
 
 ```
 Cargo.toml             # workspace: crates/*, src-tauri
-crates/slipway-core/   # names, phase parsing, validation, scan, check, atomic write, status rewrite, git create; no Tauri
+crates/slipway-core/   # names, phase parsing, validation, scan, check, atomic write, status rewrite, git create, watcher; no Tauri
 crates/slipway-cli/    # `slipway` binary: check, status, hook
-src-tauri/             # Tauri v2 app: config file and commands over slipway-core
+src-tauri/             # Tauri v2 app: config file, commands over slipway-core, `change` event
 web/index.html         # single page, loaded by the app; no build step
 web/app.js             # UI state, routes, board, archive, create forms
 web/api.js             # the only module that talks to the backend (invoke, listen, dialog)

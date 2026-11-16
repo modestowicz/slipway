@@ -223,7 +223,10 @@ mod tests {
         assert_eq!(set("# A\r\nx\r\n"), "---\r\nstatus: done\r\n---\r\n# A\r\nx\r\n");
         assert_eq!(set("# A\n"), "---\nstatus: done\n---\n# A\n");
         assert_eq!(set("\u{feff}---\n---\n# A"), "\u{feff}---\nstatus: done\n---\n# A");
-        assert_eq!(set("---\nstatus: later\n---\n# A\n---\nstatus: x\n"), "---\nstatus: done\n---\n# A\n---\nstatus: x\n");
+        assert_eq!(
+            set("---\nstatus: later\n---\n# A\n---\nstatus: x\n"),
+            "---\nstatus: done\n---\n# A\n---\nstatus: x\n"
+        );
         assert_eq!(rewrite_status("---\nstatus: todo\n# A", Status::Done), None);
         // The first line's ending wins in a mixed file; a bare \r does not end a line, as in parse_phase.
         assert_eq!(set("---\n---\n# A\r\nx"), "---\nstatus: done\n---\n# A\r\nx");
