@@ -14,8 +14,7 @@
     <h1><img src="icon.svg" alt="" width="28" height="28"> Slipway</h1>
     <div class="toolbar">
       <label class="project-picker"><span>Project</span> <select id="project-select"></select></label>
-      <button type="button" id="edit-project">Edit project</button>
-      <button type="button" id="new-project" class="primary">New project</button>
+      <button type="button" id="repo-dir">Repos folder</button>
     </div>
   </header>
   <p id="error" class="banner" role="alert" hidden></p>
@@ -23,19 +22,5 @@
     <aside id="sidebar"></aside>
     <main id="main"></main>
   </div>
-
-  <dialog id="dialog">
-    <form id="form" method="dialog">
-      <h2 id="form-title"></h2>
-      <div id="form-fields"></div>
-      <p id="form-error" class="error" role="alert"></p>
-      <div class="actions">
-        <button type="button" id="form-delete" class="danger">Delete</button>
-        <span class="spacer"></span>
-        <button type="button" id="form-cancel">Cancel</button>
-        <button type="submit" class="primary">Save</button>
-      </div>
-    </form>
-  </dialog>
 </body>
 </html>

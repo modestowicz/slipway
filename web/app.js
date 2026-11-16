@@ -1,25 +1,13 @@
 import * as api from './api.js';
-import { STATUSES, validate } from './shared/rules.js';
 
+const STATUSES = ['todo', 'inprogress', 'blocked', 'done'];
 const LABELS = { todo: 'To do', inprogress: 'In progress', blocked: 'Blocked', done: 'Done' };
 
-// Form fields per kind, in display order: [key, input type]. required applies to new items only.
-const FORMS = {
-  project: { fields: [['name', 'text'], ['path', 'text'], ['metadata', 'json']], required: ['name', 'path'], cascade: 'all its features and phases' },
-  feature: { fields: [['name', 'text'], ['path', 'text'], ['description', 'textarea'], ['metadata', 'json']], required: ['name', 'path', 'description'], cascade: 'all its phases' },
-  phase: { fields: [['name', 'text'], ['description', 'textarea'], ['position', 'number'], ['status', 'status']] },
-};
-
 const $ = id => document.getElementById(id);
-const dialog = $('dialog');
-const form = $('form');
 
-const state = { projects: [], project: null, features: [], feature: null };
-let dragging = false;
-let moving = 0;
+const state = { repoDir: null, projects: [], project: null, tab: 'board', features: [], feature: null, archive: [] };
 let loadSeq = 0;
 let loadedKey = '';
-let formContext = null;
 
 function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -32,10 +20,12 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 
-const hashFor = (pid, fid) => (pid ? `#/projects/${pid}` + (fid ? `/features/${fid}` : '') : '');
+// Valid names need no URL encoding: [A-Za-z0-9._-] only.
+const projectHash = name => `#/projects/${name}`;
+const featureHash = (project, feature) => `${projectHash(project)}/features/${feature}`;
+const archiveHash = project => `${projectHash(project)}/archive`;
 
-function go(pid, fid) {
-  const hash = hashFor(pid, fid);
+function go(hash = '') {
   if (location.hash === hash) load();
   else location.hash = hash;
 }
@@ -48,50 +38,53 @@ function showError(message) {
   errorTimer = setTimeout(() => { $('error').hidden = true; }, 6000);
 }
 
+// Commands reject with a string, the dialog plugin may reject with an Error.
+const message = err => (err instanceof Error ? err.message : String(err));
+
 // --- Data ---
 
 async function load() {
   const seq = ++loadSeq;
   try {
-    const [, pid, fid] = /^#\/projects\/(\d+)(?:\/features\/(\d+))?/.exec(location.hash) ?? [];
-    const projects = await api.listProjects();
-    const project = projects.find(p => p.id === Number(pid)) ?? projects[0] ?? null;
-    const features = project ? await api.listFeatures(project.id) : [];
-    const summary = features.find(f => f.id === Number(fid)) ?? features[0];
-    const feature = summary ? await api.getFeature(project.id, summary.id) : null;
-    if (seq !== loadSeq) return; // a newer load or a move started meanwhile
-    const hash = hashFor(project?.id, feature?.id);
+    const [, pname, archive, fname] = /^#\/projects\/([^/]+)(?:\/(archive)|\/features\/([^/]+))?$/.exec(location.hash) ?? [];
+    const next = { repoDir: await api.getRepoDir(), projects: [], project: null, tab: archive ? 'archive' : 'board', features: [], feature: null, archive: [] };
+    if (next.repoDir) {
+      next.projects = await api.listProjects();
+      next.project = next.projects.find(p => p.name === pname) ?? next.projects[0] ?? null;
+    }
+    let hash = '';
+    if (next.project && next.tab === 'archive') {
+      next.archive = await api.getArchive(next.project.name);
+      hash = archiveHash(next.project.name);
+    } else if (next.project) {
+      next.features = await api.listFeatures(next.project.name);
+      // A feature name from the hash counts only in the project it was linked from.
+      const summary = (next.project.name === pname && next.features.find(f => f.name === fname)) || next.features[0];
+      next.feature = summary ? await api.getFeature(next.project.name, summary.name) : null;
+      hash = next.feature ? featureHash(next.project.name, next.feature.name) : projectHash(next.project.name);
+    }
+    if (seq !== loadSeq) return; // a newer load started meanwhile
     if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
-    // Skip the re-render when nothing changed, so polling does not reset text selection.
-    const key = JSON.stringify({ projects, project, features, feature });
+    // Skip the re-render when nothing changed, so a refresh does not reset text selection or scroll.
+    const key = JSON.stringify(next);
     if (key === loadedKey) return;
     loadedKey = key;
-    Object.assign(state, { projects, project, features, feature });
+    Object.assign(state, next);
     render();
   } catch (err) {
-    showError(`Load failed: ${err.message}`);
+    showError(`Load failed: ${message(err)}`);
   }
 }
 
-async function move(id, status) {
-  const phase = state.feature?.phases.find(p => p.id === id);
-  if (!phase || phase.status === status) return;
-  const old = phase.status;
-  phase.status = status;
-  loadSeq++; // drop any load already in flight, it may hold the old status
-  loadedKey = ''; // state no longer matches the last load
-  moving++;
-  render();
+async function pickRepoDir() {
   try {
-    Object.assign(phase, await api.updatePhase(state.project.id, state.feature.id, id, { status }));
+    const path = await api.pickFolder();
+    if (!path) return;
+    await api.setRepoDir(path);
+    go();
   } catch (err) {
-    phase.status = old;
-    showError(`Move failed: ${err.message}`);
-  } finally {
-    moving--;
+    showError(`Could not set the repos folder: ${message(err)}`);
   }
-  render();
-  retry();
 }
 
 // --- Render ---
@@ -99,267 +92,110 @@ async function move(id, status) {
 let projectOptionsKey = '';
 
 function render() {
-  const focusKey = document.activeElement?.dataset?.key;
   renderHeader();
   renderSidebar();
   renderMain();
-  if (focusKey) document.querySelector(`[data-key="${focusKey}"]`)?.focus();
 }
 
 function renderHeader() {
   const select = $('project-select');
-  // Rebuild options only when they change, so polling does not close an open dropdown.
-  const key = JSON.stringify(state.projects.map(p => [p.id, p.name]));
+  // Rebuild options only when they change, so a refresh does not close an open dropdown.
+  const key = JSON.stringify(state.projects.map(p => p.name));
   if (key !== projectOptionsKey) {
     projectOptionsKey = key;
-    select.replaceChildren(...state.projects.map(p => h('option', { value: p.id }, p.name)));
+    select.replaceChildren(...state.projects.map(p => h('option', { value: p.name }, p.name)));
   }
-  select.value = state.project?.id ?? '';
+  select.value = state.project?.name ?? '';
   select.disabled = !state.project;
-  $('edit-project').hidden = !state.project;
+  $('repo-dir').hidden = !state.repoDir;
+  $('repo-dir').title = state.repoDir ?? '';
+}
+
+function errorIcon(error) {
+  return error && h('span', { class: 'error-icon', role: 'img', title: error, 'aria-label': `Error: ${error}` }, '!');
 }
 
 function renderSidebar() {
-  const { project, features, feature } = state;
-  if (!project) return $('sidebar').replaceChildren();
+  const { project, tab, features, feature } = state;
+  $('sidebar').hidden = !project || tab !== 'board';
+  if ($('sidebar').hidden) return $('sidebar').replaceChildren();
   $('sidebar').replaceChildren(
-    h('div', { class: 'sidebar-head' },
-      h('h2', {}, 'Features'),
-      h('button', { type: 'button', class: 'small', onclick: newFeature }, 'New feature')),
-    h('ul', { class: 'features' }, features.map(f => {
-      const selected = f.id === feature?.id;
-      return h('li', { class: selected ? 'selected' : '' },
-        h('a', { href: hashFor(project.id, f.id), 'data-key': `feature-${f.id}` },
-          h('strong', {}, f.name), h('small', {}, f.path)),
-        selected && h('button', { type: 'button', class: 'small', onclick: editFeature }, 'Edit feature'));
-    })),
+    h('div', { class: 'sidebar-head' }, h('h2', {}, 'Features')),
+    h('ul', { class: 'features' }, features.map(f => h('li', { class: f.name === feature?.name ? 'selected' : '' },
+      h('a', { href: featureHash(project.name, f.name) },
+        h('strong', {}, f.name, errorIcon(f.error)), h('small', {}, f.path))))),
   );
 }
 
 function renderMain() {
-  const { project, features, feature } = state;
-  if (!project) {
-    return $('main').replaceChildren(emptyState('No projects yet.', 'New project', newProject));
+  const { repoDir, project, tab } = state;
+  if (!repoDir) {
+    return $('main').replaceChildren(h('div', { class: 'empty' },
+      h('p', {}, 'Pick the folder that holds your project repos and feature worktrees.'),
+      h('button', { type: 'button', class: 'primary', onclick: pickRepoDir }, 'Choose repos folder')));
   }
-  if (!features.length) {
-    return $('main').replaceChildren(emptyState('No features in this project.', 'New feature', newFeature));
+  if (!project) {
+    return $('main').replaceChildren(h('div', { class: 'empty' }, h('p', {}, `No projects in ${repoDir}.`)));
   }
   $('main').replaceChildren(
-    h('div', { class: 'feature-head' },
-      h('h2', {}, feature.name),
-      h('code', {}, feature.path),
-      feature.description && h('p', {}, feature.description)),
-    feature.phases.length ? '' : emptyState('No phases yet.', 'New phase', () => newPhase()),
-    h('div', { class: 'board' }, STATUSES.map(renderColumn)),
+    h('nav', { class: 'tabs' },
+      h('a', { href: projectHash(project.name), class: tab === 'board' ? 'selected' : '' }, 'Board'),
+      h('a', { href: archiveHash(project.name), class: tab === 'archive' ? 'selected' : '' }, 'Archive')),
+    ...(tab === 'archive' ? renderArchive() : renderBoard()),
   );
 }
 
-function emptyState(text, label, onclick) {
-  return h('div', { class: 'empty' }, h('p', {}, text), h('button', { type: 'button', class: 'primary', onclick }, label));
+function renderBoard() {
+  const { feature } = state;
+  if (!feature) return [h('div', { class: 'empty' }, h('p', {}, 'No open features in this project.'))];
+  return [
+    h('div', { class: 'feature-head' },
+      h('h2', {}, feature.name, errorIcon(feature.error)),
+      h('code', {}, feature.path),
+      feature.description && h('p', {}, feature.description)),
+    feature.phases.length ? '' : h('div', { class: 'empty' }, h('p', {}, 'No phases yet.')),
+    h('div', { class: 'board' }, STATUSES.map(renderColumn)),
+  ];
 }
+
+// An invalid phase goes in Blocked, whatever its status.
+const columnOf = phase => (phase.error ? 'blocked' : phase.status);
 
 function renderColumn(status) {
-  const phases = state.feature.phases.filter(p => p.status === status);
-  const column = h('section', { class: `column ${status}` },
+  const phases = state.feature.phases.filter(p => columnOf(p) === status);
+  return h('section', { class: `column ${status}` },
     h('div', { class: 'column-head' },
-      h('h3', {}, LABELS[status], ' ', h('span', { class: 'count' }, phases.length)),
-      status === 'todo' && h('button', { type: 'button', class: 'small', onclick: () => newPhase() }, 'New phase')),
+      h('h3', {}, LABELS[status], ' ', h('span', { class: 'count' }, phases.length))),
     phases.map(renderCard));
-  column.addEventListener('dragover', e => {
-    e.preventDefault();
-    column.classList.add('over');
-  });
-  column.addEventListener('dragleave', e => {
-    if (!column.contains(e.relatedTarget)) column.classList.remove('over');
-  });
-  column.addEventListener('drop', e => {
-    e.preventDefault();
-    dragging = false; // the dragged card is re-rendered, so its dragend may never fire
-    column.classList.remove('over');
-    move(Number(e.dataTransfer.getData('text/plain')), status);
-  });
-  return column;
 }
+
+const firstLine = text => text.trim().split('\n')[0];
 
 function renderCard(phase) {
-  const open = () => editPhase(phase);
-  return h('article', {
-    class: 'card',
-    tabIndex: 0,
-    draggable: true,
-    'data-key': `phase-${phase.id}`,
-    onclick: open,
-    onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } },
-    ondragstart: e => {
-      dragging = true;
-      e.dataTransfer.setData('text/plain', String(phase.id));
-      e.dataTransfer.effectAllowed = 'move';
-    },
-    ondragend: () => { dragging = false; retry(); },
-  },
-  h('span', { class: 'position' }, `#${phase.position}`),
-  h('strong', {}, phase.name),
-  phase.description && h('p', {}, phase.description.split('\n')[0]));
+  return h('article', { class: 'card' },
+    h('small', { class: 'file' }, phase.file),
+    h('strong', {}, phase.name, errorIcon(phase.error)),
+    phase.description.trim() && h('p', {}, firstLine(phase.description)));
 }
 
-// --- Forms ---
-
-function openForm(kind, item, { save, remove, done }) {
-  formContext = { kind, item, save, remove, done };
-  $('form-title').textContent = `${item ? 'Edit' : 'New'} ${kind}`;
-  $('form-error').textContent = '';
-  $('form-delete').hidden = !item;
-  $('form-fields').replaceChildren(...FORMS[kind].fields.map(([key, type]) => {
-    const value = item?.[key];
-    let input;
-    if (type === 'json') input = h('textarea', { rows: 4, class: 'mono', value: JSON.stringify(value ?? {}, null, 2) });
-    else if (type === 'textarea') input = h('textarea', { rows: 4, value: value ?? '' });
-    else if (type === 'status') input = h('select', {}, STATUSES.map(s => h('option', { value: s, selected: s === (value ?? 'todo') }, LABELS[s])));
-    else if (type === 'number') input = h('input', { type: 'number', step: 1, value: value ?? '', ...(item ? { required: true } : { placeholder: 'auto' }) });
-    else input = h('input', { type: 'text', value: value ?? '' });
-    input.name = key;
-    input.required ||= !item && Boolean(FORMS[kind].required?.includes(key));
-    return h('label', {}, h('span', {}, key[0].toUpperCase() + key.slice(1)), input);
-  }));
-  dialog.showModal();
-}
-
-// Builds the request body from the form and runs the shared validation for early feedback.
-// On edit, only changed fields are sent, so a save does not undo what an agent changed meanwhile.
-function readForm(kind, item) {
-  const body = {};
-  for (const [key, type] of FORMS[kind].fields) {
-    const raw = form.elements[key].value;
-    if (type === 'json') {
-      try {
-        body[key] = JSON.parse(raw.trim() || '{}');
-      } catch {
-        throw new Error(`${key} is not valid JSON`);
-      }
-    } else if (type === 'number') {
-      if (raw.trim() !== '') body[key] = Number(raw);
-    } else {
-      body[key] = raw;
-    }
-  }
-  if (item) {
-    for (const key of Object.keys(body)) {
-      if (JSON.stringify(body[key]) === JSON.stringify(item[key])) delete body[key];
-    }
-  }
-  // Validate after dropping unchanged fields, so old data that breaks a newer rule stays editable.
-  const error = validate(kind, body, Boolean(item));
-  if (error) throw new Error(error);
-  return body;
-}
-
-form.addEventListener('submit', async e => {
-  e.preventDefault();
-  if (formContext.busy) return; // a double click must not create twice
-  const { kind, item, save, done } = formContext;
-  formContext.busy = true;
-  try {
-    const saved = await save(readForm(kind, item));
-    dialog.close();
-    done(saved);
-  } catch (err) {
-    $('form-error').textContent = err.message;
-  } finally {
-    formContext.busy = false;
-  }
-});
-
-$('form-delete').addEventListener('click', async () => {
-  const { kind, item, remove, done } = formContext;
-  const cascade = FORMS[kind].cascade ? ` and ${FORMS[kind].cascade}` : '';
-  if (formContext.busy || !confirm(`Delete ${kind} "${item.name}"${cascade}? This cannot be undone.`)) return;
-  formContext.busy = true;
-  try {
-    await remove();
-    dialog.close();
-    done(null);
-  } catch (err) {
-    $('form-error').textContent = err.message;
-  } finally {
-    formContext.busy = false;
-  }
-});
-
-$('form-cancel').addEventListener('click', () => dialog.close());
-
-function newProject() {
-  openForm('project', null, { save: body => api.createProject(body), done: p => go(p.id) });
-}
-
-function editProject() {
-  const pid = state.project.id;
-  openForm('project', state.project, {
-    save: body => api.updateProject(pid, body),
-    remove: () => api.deleteProject(pid),
-    done: p => (p ? load() : go()),
-  });
-}
-
-function newFeature() {
-  const pid = state.project.id;
-  openForm('feature', null, { save: body => api.createFeature(pid, body), done: f => go(pid, f.id) });
-  // Fill the path from the name until the user types their own path.
-  const base = state.project.path.replace(/(?<=.)\/+$/, '');
-  const { name, path } = form.elements;
-  let auto = '';
-  name.addEventListener('input', () => {
-    if (path.value !== auto) return;
-    const slug = name.value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    path.value = auto = slug ? `${base}-${slug}` : '';
-  });
-}
-
-function editFeature() {
-  const pid = state.project.id;
-  const fid = state.feature.id;
-  openForm('feature', state.feature, {
-    save: body => api.updateFeature(pid, fid, body),
-    remove: () => api.deleteFeature(pid, fid),
-    done: f => (f ? load() : go(pid)),
-  });
-}
-
-function newPhase() {
-  const pid = state.project.id;
-  const fid = state.feature.id;
-  openForm('phase', null, { save: body => api.createPhase(pid, fid, body), done: load });
-}
-
-function editPhase(phase) {
-  const pid = state.project.id;
-  const fid = state.feature.id;
-  openForm('phase', phase, {
-    save: body => api.updatePhase(pid, fid, phase.id, body),
-    remove: () => api.deletePhase(pid, fid, phase.id),
-    done: load,
-  });
+function renderArchive() {
+  const { archive } = state;
+  if (!archive.length) return [h('div', { class: 'empty' }, h('p', {}, 'No merged features yet.'))];
+  return [h('div', { class: 'archive' }, archive.map(f => h('details', { class: 'archived' },
+    h('summary', {}, h('strong', {}, f.name, errorIcon(f.error)), h('span', { class: 'count' }, f.phases.length)),
+    f.description && h('p', { class: 'description' }, f.description),
+    h('ol', { class: 'phases' }, f.phases.map(p => h('li', {},
+      h('strong', {}, p.name, errorIcon(p.error)),
+      p.description.trim() && h('p', {}, firstLine(p.description))))))))];
 }
 
 // --- Wiring ---
 
-$('project-select').addEventListener('change', e => go(Number(e.target.value)));
-$('new-project').addEventListener('click', newProject);
-$('edit-project').addEventListener('click', editProject);
+$('project-select').addEventListener('change', e => go(projectHash(e.target.value)));
+$('repo-dir').addEventListener('click', pickRepoDir);
 addEventListener('hashchange', load);
-
-// Refetch so agent changes appear, but never under an open form, a drag or a pending move, or in a hidden tab.
-// The server pushes a change event on every write; the timer catches events skipped here or lost while reconnecting.
-// A refresh blocked that way is remembered and runs once the block ends.
-let missed = false;
-const refresh = () => {
-  missed = dragging || moving || dialog.open || document.hidden;
-  if (!missed) load();
-};
-const retry = () => { if (missed) refresh(); };
-api.onChange(refresh);
-dialog.addEventListener('close', retry);
-document.addEventListener('visibilitychange', retry);
-setInterval(refresh, 5000);
-addEventListener('focus', refresh);
+// Pick up hand edits when the window gets focus again.
+addEventListener('focus', load);
+api.onChange(load);
 
 load();

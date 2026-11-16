@@ -4,12 +4,10 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22"
   },
   "scripts": {
-    "start": "node --disable-warning=ExperimentalWarning server/app.js",
-    "test": "node --test tests/*.test.js",
-    "test:ui": "node --test --test-concurrency=1 tests/ui/*.test.js",
+    "test:ui": "tauri build --debug --no-bundle && node --test --test-concurrency=1 tests/ui/*.test.js",
     "tauri": "tauri"
   },
   "devDependencies": {

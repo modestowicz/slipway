@@ -1,0 +1,185 @@
+// UI tests: the debug app (built by `npm run test:ui`) driven over WebDriver through tauri-driver. Linux only.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+
+const APP = join(process.env.CARGO_TARGET_DIR ?? join(import.meta.dirname, '../../target'), 'debug/slipway-app');
+const DRIVER = 'http://127.0.0.1:4444';
+
+const repos = mkdtempSync(join(tmpdir(), 'slipway-repos-'));
+const configHome = mkdtempSync(join(tmpdir(), 'slipway-config-'));
+
+function write(rel, content) {
+  const path = join(repos, rel);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, content);
+}
+
+function git(...args) {
+  execFileSync('git', args, {
+    cwd: repos,
+    stdio: 'pipe',
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_AUTHOR_NAME: 'Test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'Test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    },
+  });
+}
+
+function project(name, description) {
+  git('init', '-q', '-b', 'main', name);
+  write(`${name}/backlog/meta.md`, description);
+  git('-C', name, 'commit', '-q', '--allow-empty', '-m', `Initialize ${name}`);
+}
+
+function feature(projectName, name, description) {
+  git('-C', projectName, 'worktree', 'add', '-q', '-b', name, `../${projectName}-${name}`, 'main');
+  write(`${projectName}-${name}/backlog/${name}/meta.md`, description);
+}
+
+const phase = (status, title, body = '') => `${status ? `---\nstatus: ${status}\n---\n` : ''}# ${title}\n\n${body}`;
+
+// Example: open features "new-feature" (valid and invalid phases) and "broken" (empty meta.md), merged "old-feature".
+// Other: a second project with no features.
+project('Example', 'Example project');
+feature('Example', 'new-feature', 'New feature plan');
+write('Example-new-feature/backlog/new-feature/10-schema.md', phase('done', 'Schema', 'Tables'));
+write('Example-new-feature/backlog/new-feature/20-backend.md', phase('inprogress', 'Backend', 'Handlers\nand more'));
+write('Example-new-feature/backlog/new-feature/30-ui.md', phase(null, 'UI'));
+write('Example-new-feature/backlog/new-feature/40-bad.md', phase('weird', 'Bad'));
+feature('Example', 'broken', '');
+write('Example/backlog/old-feature/meta.md', 'Old feature');
+write('Example/backlog/old-feature/20-second.md', phase('todo', 'Second'));
+write('Example/backlog/old-feature/10-first.md', phase('done', 'First'));
+project('Other', '');
+mkdirSync(join(repos, 'not-a-project'));
+
+let driver;
+let session;
+
+async function wd(method, path, body) {
+  const res = await fetch(`${DRIVER}${path}`, { method, body: body && JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(`${method} ${path}: ${JSON.stringify(data.value)}`);
+  return data.value;
+}
+
+const run = (script, ...args) => wd('POST', `/session/${session}/execute/sync`, { script, args });
+
+async function until(script, ...args) {
+  let last;
+  for (let i = 0; i < 100; i++) {
+    last = await run(script, ...args).catch(err => err.message);
+    if (last && !(typeof last === 'string' && last.startsWith('POST'))) return last;
+    await new Promise(r => setTimeout(r, 100));
+  }
+  throw new Error(`timed out: ${script} (last: ${JSON.stringify(last)})`);
+}
+
+const navigate = hash => run('location.hash = arguments[0]', hash);
+// The reload ends the script's page, so it runs after the script returns.
+const reload = () => run('setTimeout(() => location.reload())');
+
+// Column status to card names, in order.
+const board = () => run(`return Object.fromEntries([...document.querySelectorAll('.column')].map(c =>
+  [c.classList[1], [...c.querySelectorAll('.card strong')].map(s => s.firstChild.textContent)]))`);
+
+before(async () => {
+  // The app inherits the driver's environment, so its config dir is the temp one.
+  driver = spawn('tauri-driver', ['--port', '4444'], { env: { ...process.env, XDG_CONFIG_HOME: configHome }, stdio: 'ignore' });
+  for (let i = 0; ; i++) {
+    try {
+      await wd('GET', '/status');
+      break;
+    } catch (err) {
+      if (i > 50) throw err;
+      await new Promise(r => setTimeout(r, 100));
+    }
+  }
+  session = (await wd('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: APP } } } })).sessionId;
+});
+
+after(async () => {
+  if (session) await wd('DELETE', `/session/${session}`).catch(() => {});
+  driver?.kill();
+});
+
+test('without a repos folder, shows the folder picker screen', async () => {
+  const text = await until(`return document.querySelector('main button')?.textContent`);
+  assert.equal(text, 'Choose repos folder');
+  assert.equal(await run(`return document.getElementById('repo-dir').hidden`), true);
+});
+
+test('with a repos folder, shows the first project and its first feature', async () => {
+  mkdirSync(join(configHome, 'com.modestowicz.slipway'), { recursive: true });
+  writeFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), JSON.stringify({ repo_dir: repos }));
+  await reload();
+  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'broken'`);
+  assert.equal(await run('return location.hash'), '#/projects/Example/features/broken');
+  assert.deepEqual(await run(`return [...document.querySelectorAll('#project-select option')].map(o => o.value)`), ['Example', 'Other']);
+  assert.deepEqual(await run(`return [...document.querySelectorAll('.features strong')].map(s => s.firstChild.textContent)`), ['broken', 'new-feature']);
+});
+
+test('an invalid feature shows an error icon with the error', async () => {
+  const title = await run(`return document.querySelector('.features li .error-icon')?.title`);
+  assert.match(title, /meta\.md/);
+  assert.equal(await run(`return document.querySelectorAll('.features li')[1].querySelector('.error-icon')`), null);
+});
+
+test('board puts phases in their status columns and invalid ones in Blocked', async () => {
+  await navigate('#/projects/Example/features/new-feature');
+  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'new-feature'`);
+  assert.deepEqual(await board(), { todo: ['UI'], inprogress: ['Backend'], blocked: ['Bad'], done: ['Schema'] });
+  assert.match(await run(`return document.querySelector('.column.blocked .error-icon').title`), /weird/);
+  assert.equal(await run(`return document.querySelectorAll('.column:not(.blocked) .error-icon').length`), 0);
+  assert.equal(await run(`return document.querySelector('.column.inprogress .card p').textContent`), 'Handlers');
+  assert.equal(await run(`return document.querySelector('.feature-head p').textContent`), 'New feature plan');
+});
+
+test('a reload shows a hand-edited phase file', async () => {
+  write('Example-new-feature/backlog/new-feature/30-ui.md', phase('done', 'UI'));
+  await reload();
+  await until(`return document.querySelectorAll('.column.done .card').length === 2`);
+  assert.deepEqual(await board(), { todo: [], inprogress: ['Backend'], blocked: ['Bad'], done: ['Schema', 'UI'] });
+});
+
+test('archive tab lists merged features with phases in order and no status', async () => {
+  await run(`[...document.querySelectorAll('.tabs a')].find(a => a.textContent === 'Archive').click()`);
+  await until(`return document.querySelector('.archived')`);
+  assert.equal(await run('return location.hash'), '#/projects/Example/archive');
+  assert.deepEqual(await run(`return [...document.querySelectorAll('.archived summary strong')].map(s => s.textContent)`), ['old-feature']);
+  assert.deepEqual(await run(`return [...document.querySelectorAll('.archived .phases strong')].map(s => s.textContent)`), ['First', 'Second']);
+  assert.equal(await run(`return document.getElementById('sidebar').hidden`), true);
+});
+
+test('a project without features shows an empty board', async () => {
+  await navigate('#/projects/Other');
+  await until(`return document.querySelector('main .empty')?.textContent === 'No open features in this project.'`);
+  assert.equal(await run(`return document.getElementById('project-select').value`), 'Other');
+});
+
+test('an unknown project in the hash falls back to the first project', async () => {
+  await navigate('#/projects/Missing/archive');
+  await until(`return location.hash === '#/projects/Example/archive'`);
+});
+
+test('a repos folder that is gone still offers the Repos folder button', async () => {
+  writeFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), JSON.stringify({ repo_dir: join(repos, 'gone') }));
+  await reload();
+  await until(`return !document.getElementById('error').hidden`);
+  assert.equal(await run(`return document.getElementById('repo-dir').hidden`), false);
+});
+
+test('a feature name from an unknown project is not looked up in the fallback project', async () => {
+  writeFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), JSON.stringify({ repo_dir: repos }));
+  await navigate('#/projects/Missing/features/new-feature');
+  await until(`return location.hash === '#/projects/Example/features/broken'`);
+});

@@ -1,155 +1,62 @@
 # Slipway
 
-A local kanban board for tracking implementation phases of features developed in git worktrees.
-It has a web UI for a human and a JSON API for an LLM agent.
+A desktop kanban board (Tauri v2, macOS, Windows, Linux) for the implementation phases of features developed in git worktrees.
+The data is markdown files inside each project's worktrees. An agent working in a worktree reads and writes them with its own file editing tools; the app is a read-only view on top of them.
 
-Hierarchy: **project** (main git worktree) → **feature** (working worktree) → **phase** (implementation step).
+Hierarchy: **project** (main git worktree) → **feature** (working worktree, one branch) → **phase** (implementation step, one file).
 Phase status is one of `todo`, `inprogress`, `blocked`, `done`.
 
-Paths are stored as text only. Slipway never reads, validates or executes them, and has no git integration.
+## Folder layout
 
-## Run
+The **repos folder** holds every project and feature worktree side by side. You pick it in the app.
 
-Requires Node.js `>=22.13`. The server has no dependencies, so `npm start` needs no `npm install`.
-
-```sh
-npm start   # serves the UI at http://localhost:5173/ and the API at /api
-npm test
-npm run test:ui   # drives Chrome over CDP; needs CHROME_CDP_HOST, DEV_SERVER_URL (mapped to port 5173), playwright-core on NODE_PATH, and the dev server stopped
+```
+<repos folder>/
+├── Example/                          # project = main worktree, branch main
+│   └── backlog/
+│       ├── meta.md                   # project description
+│       └── old-feature/              # merged feature, shown in the Archive tab
+│           ├── meta.md
+│           └── 10-backend.md
+└── Example-new-feature/              # feature = worktree, branch new-feature
+    └── backlog/
+        └── new-feature/
+            ├── meta.md               # feature description and plan
+            ├── 10-schema.md
+            └── 20-backend.md
 ```
 
-When the server is ready, it prints one line to stdout: `SLIPWAY_READY http://<host>:<port>`.
-If the port is taken, it exits with a non-zero code and an error on stderr.
-On `SIGTERM` or `SIGINT` it stops accepting connections, closes the DB and exits.
+- Project name = folder name. Feature name = worktree folder name minus `<Project>-`; it is also the branch name.
+- A project is a folder whose `.git` is a directory and which has `backlog/meta.md`. Other folders are ignored.
+- A feature worktree is a folder whose `.git` is a file pointing into `<Project>/.git/worktrees/`.
+- A feature whose folder exists in main's `backlog/` counts as merged: it is in the archive, not on the board, even if its worktree still exists.
+- Names: `^[A-Za-z0-9][A-Za-z0-9._-]*$`, no `..`, not ending in `.lock` or `.`, and not a Windows reserved name.
 
-`node:sqlite` is still experimental in Node 22. The start script hides its `ExperimentalWarning`.
+## File format
 
-## Environment variables
+`meta.md` (project or feature): the whole file is the description, no frontmatter. A feature description must be non-empty.
 
-| Variable  | Default            | Meaning |
-|-----------|--------------------|---------|
-| `HOST`    | `0.0.0.0`          | Bind address. |
-| `PORT`    | `5173`             | Port. `0` binds a free port; the ready line prints the real one. |
-| `DB_PATH` | `data/slipway.db`  | SQLite file. The directory is created on start. |
-| `WEB_DIR` | `web/`             | Static UI files. |
+Phase file `<number>-<slug>.md`:
 
-Default paths resolve from the script location, not from the current working directory.
+```markdown
+---
+status: inprogress
+---
+# Backend
 
-The server answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`; any other host name gets `403`. This blocks DNS rebinding.
-There is no authentication. In a container, publish the port only to localhost (`-p 127.0.0.1:5173:5173`).
-Keep `data/` on a volume, or the DB is lost when the container is rebuilt.
-
-## Web UI
-
-Open `http://localhost:5173/`.
-
-- **Header**: pick a project, create or edit one.
-- **Sidebar**: features of the selected project, with name and path.
-- **Board**: phases of the selected feature in three columns: To do, In progress, Done. Cards sort by `position`.
-  - Drag a card to another column to change its status. If the request fails, the card goes back and an error appears.
-  - Click a card to edit it. The form also has a status selector, so drag and drop is optional.
-- **Forms**: every field is editable. `metadata` is edited as raw JSON. Delete asks for confirmation and says what the cascade removes.
-- A new feature's path is filled from the project path and the feature name until you type your own.
-
-The selection lives in the URL hash (`#/projects/1/features/3`), so reload and links work.
-The board refetches as soon as anyone writes through the API, so agent changes show up at once. One tab per browser holds the `/api/events` stream and relays it to the other tabs, so open tabs do not use up Chrome's 6 connections per host. The board also refetches every 5 seconds, on window focus and on reconnect, to catch changes it missed. While a form is open, a card is being dragged or the tab is hidden, it waits and refetches once that ends.
-
-## Data model
-
-SQLite file with three tables, created on start (`CREATE TABLE IF NOT EXISTS`, no migrations). The schema lives in `server/app.js`.
-
-- `projects`: `name` (unique), `path` (main worktree), `metadata`.
-- `features`: `project_id`, `name` (unique per project), `description`, `path` (working worktree), `metadata`.
-- `phases`: `feature_id`, `name`, `description`, `position`, `status`.
-
-All rows have `id`, `created_at` and `updated_at`. `metadata` is a free-form JSON object for anything beyond `path`.
-`position` is the phase order inside a feature, independent of status. Positions are never renumbered, so gaps and ties are allowed; ties sort by `id`.
-
-## API for agents
-
-Base URL: `http://localhost:5173/api`. Bodies are JSON. `POST` and `PATCH` must send `Content-Type: application/json`, or they get `415`. Errors are `{"error": "<message>"}`.
-
-| Method | Path | Body |
-|--------|------|------|
-| GET    | `/projects` | |
-| POST   | `/projects` | `{name, path, metadata?}` |
-| GET, PATCH, DELETE | `/projects/{pid}` | PATCH: any of `{name, path, metadata}` |
-| GET    | `/projects/{pid}/features` | |
-| POST   | `/projects/{pid}/features` | `{name, path, description, metadata?}` |
-| GET, PATCH, DELETE | `/projects/{pid}/features/{fid}` | PATCH: any of `{name, description, path, metadata}` |
-| GET    | `/projects/{pid}/features/{fid}/phases` | |
-| POST   | `/projects/{pid}/features/{fid}/phases` | `{name, description?, position?, status?}` |
-| GET, PATCH, DELETE | `/projects/{pid}/features/{fid}/phases/{phid}` | PATCH: any of `{name, description, position, status}` |
-| GET    | `/events` | Server-sent events stream for the UI. Sends `data: change` after every successful `POST`, `PATCH` or `DELETE`. |
-
-Rules:
-
-- `GET /projects/{pid}/features/{fid}` returns the feature **with its phases**. Use it to read your current work.
-- Every project and feature has a `path`. Match it to your working directory to find your ids.
-- `POST` returns `201`, `DELETE` returns `204`, others return `200`.
-- `PATCH` changes only the fields you send and sets `updated_at`.
-- Validation (`400`): `name` and `path` are non-empty strings; feature `description` is non-empty, phase `description` is any string; `metadata` is a JSON object; `status` is `todo`, `inprogress`, `blocked` or `done`; `position` is an integer.
-- Values are stored as sent, not trimmed: `"foo"` and `"foo "` are different names.
-- Unknown fields return `400`, so typos fail loudly.
-- `404`: unknown id, or a child that is not under the given parent.
-- `409`: duplicate project name, or duplicate feature name inside a project.
-- A phase created without `position` gets the feature's highest position + 1.
-- Deleting a project or a feature also deletes everything under it.
-- An unknown `/api` path, or a known path with the wrong method, returns `404`.
-- Concurrent writes from the UI and an agent: the last write wins.
-
-### Examples
-
-Find your project and feature:
-
-```sh
-curl -s localhost:5173/api/projects
-curl -s localhost:5173/api/projects/1/features
+Schema and handlers
 ```
 
-Read a feature and its phases:
+- Order = the leading number, compared as a number. Ties sort by file name.
+- Name = the first `# ` heading. Description = everything after it.
+- `status` is the only frontmatter field. No frontmatter or no `status` means `todo`.
+- Files are UTF-8, with `\n` or `\r\n` line endings.
 
-```sh
-curl -s localhost:5173/api/projects/1/features/3
-```
+Invalid files are shown, never hidden: a small error icon next to the title, with the error on hover. An invalid phase goes in the Blocked column whatever its status. A phase without a `# ` heading uses its file name as its name.
 
-Add a phase:
+## CLI for agents
 
-```sh
-curl -s -X POST localhost:5173/api/projects/1/features/3/phases \
-  -H 'Content-Type: application/json' \
-  -d '{"name": "Backend", "description": "Schema and handlers"}'
-```
-
-Start and finish a phase:
-
-```sh
-curl -s -X PATCH localhost:5173/api/projects/1/features/3/phases/7 \
-  -H 'Content-Type: application/json' -d '{"status": "inprogress"}'
-curl -s -X PATCH localhost:5173/api/projects/1/features/3/phases/7 \
-  -H 'Content-Type: application/json' -d '{"status": "done"}'
-```
-
-Delete a phase:
-
-```sh
-curl -s -X DELETE localhost:5173/api/projects/1/features/3/phases/7
-```
-
-Create a project and a feature:
-
-```sh
-curl -s -X POST localhost:5173/api/projects \
-  -H 'Content-Type: application/json' \
-  -d '{"name": "editor", "path": "/repo/editor"}'
-curl -s -X POST localhost:5173/api/projects/1/features \
-  -H 'Content-Type: application/json' \
-  -d '{"name": "layout-mode", "path": "/repo/worktrees/layout-mode", "description": "Layout mode toggle", "metadata": {"branch": "feat/layout-mode"}}'
-```
-
-## CLI for agents on markdown backlogs
-
-`slipway` is the command line side of the coming markdown backlog (`PLAN.md`): it checks backlog files in a feature worktree and sets phase status. It works on files only and does not need the Node app.
+`slipway` checks backlog files in a feature worktree and sets phase status. It works on files only and does not need the app.
 
 Install (needs a Rust toolchain; it has no GUI dependencies, so it builds headless in agent containers):
 
@@ -183,14 +90,20 @@ Snippet for a project's CLAUDE.md:
 - Set a phase to `done` in the same commit as the code that completes it.
 ```
 
-## Desktop app (in progress)
+## Desktop app
 
-`src-tauri/` is the coming Tauri v2 app (`PLAN.md`). It has no working UI yet: the window shows the old web UI, which still talks to `/api` and fails. `npm start` is still the app.
+Needs a Rust toolchain, Node.js and the Tauri system dependencies (WebKitGTK on Linux).
 
 ```sh
-npm install        # once: @tauri-apps/cli
-npm run tauri dev  # opens the window; needs the Tauri system dependencies (WebKitGTK on Linux)
+npm install                              # once: @tauri-apps/cli
+npm run tauri dev                        # run the app
+npx tauri build                          # release build and installers
 ```
+
+The first start shows a button that opens the native folder picker for the repos folder; the **Repos folder** button in the header changes it later.
+The project screen has two tabs: **Board** (open features in the sidebar, phases in four status columns) and **Archive** (merged features, phases as an ordered list without status). Cards are read-only.
+URL hash routes: `#/projects/<name>/features/<name>` and `#/projects/<name>/archive`.
+The app rereads the files when its window gets focus or the page reloads.
 
 The repos folder is stored in `<app_config_dir>/config.json` as `{"repo_dir": "..."}` (on Linux `~/.config/com.modestowicz.slipway/`). The file is read on every command, so a hand edit applies at once.
 
@@ -205,36 +118,27 @@ Commands, callable from the devtools console with `window.__TAURI__.core.invoke(
 | `get_feature` | `project, feature` | open feature with `phases: [{file, name, description, status, updated_at, error?}]` in order |
 | `get_archive` | `project` | merged features with `phases` in order, without `status` |
 
-The dialog plugin is loaded (`window.__TAURI__.dialog.open`) for the coming folder picker.
+## Tests
+
+```sh
+cargo test        # slipway-core and slipway-cli; needs git
+npm run test:ui   # builds the debug app (`tauri build --debug --no-bundle`), then drives it with tauri-driver; Linux only
+```
+
+The UI tests need `tauri-driver` (`cargo install tauri-driver`), `WebKitWebDriver` and a display. They start `tauri-driver` on port 4444 with a temp `XDG_CONFIG_HOME`, and make a temp repos folder with real git repos and worktrees.
 
 ## Project layout
 
 ```
-server/app.js         # HTTP server, routing, SQLite access, static files, ready line
-web/index.html        # single page
-web/app.js            # UI state, board, drag and drop, forms
-web/api.js            # the only module that calls fetch; builds relative /api URLs
-web/shared/rules.js   # statuses and field validation, shared by server and UI
+Cargo.toml             # workspace: crates/*, src-tauri
+crates/slipway-core/   # names, phase parsing, validation, scan, check, atomic write, status rewrite; no Tauri
+crates/slipway-cli/    # `slipway` binary: check, status, hook
+src-tauri/             # Tauri v2 app: config file and commands over slipway-core
+web/index.html         # single page, loaded by the app; no build step
+web/app.js             # UI state, routes, board, archive
+web/api.js             # the only module that talks to the backend (invoke, listen, dialog)
 web/style.css
-tests/api.test.js     # API tests: server on a free port with a temp DB
-tests/ui/             # UI tests over CDP
-Cargo.toml            # Rust workspace for the coming Tauri app (see PLAN.md)
-crates/slipway-core/  # markdown backlogs: names, phase parsing, validation, scan, check, atomic write, status rewrite
-crates/slipway-cli/   # `slipway` binary: check, status, hook
-src-tauri/            # Tauri v2 app: config file and read commands over slipway-core
+tests/ui/              # UI tests over tauri-driver
 ```
 
-The crates are the start of the move to a Tauri app on markdown files (`PLAN.md`). The Node app does not use them. `cargo test` runs their tests (`src-tauri` has none and is not a default workspace member); the core tests make a temp repos folder with real git repos and worktrees, the CLI tests run the built `slipway` binary on temp folders.
-
-The server uses built-in modules only (`node:http`, `node:sqlite`, `node:fs`, `node:path`). The UI is vanilla JS with no build step.
-`web/shared/rules.js` is the single source of validation. The UI runs it for early feedback; the server runs it on every write.
-
-## Design constraints
-
-Slipway is kept portable to a future Tauri desktop app, where `server/app.js` runs as a Node single-executable sidecar and the window loads the page from it. Keep these rules so the port adds a shell without changing the server or the UI:
-
-1. All logic stays in the server. One HTTP API serves both the UI and the agent; no Tauri IPC.
-2. The UI uses only standard web APIs and `web/api.js`. A desktop-only feature becomes a server endpoint.
-3. Every path comes from configuration or `import.meta.dirname`, never from `process.cwd()`.
-4. No runtime dependencies and no native addons. Import built-in modules with the `node:` prefix.
-5. Keep the `SLIPWAY_READY` line and clean shutdown on signals; the desktop shell depends on them.
+`src-tauri` has no tests of its own (the commands are thin) and is not a default workspace member.
