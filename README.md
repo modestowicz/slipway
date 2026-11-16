@@ -199,7 +199,7 @@ Commands, callable from the devtools console with `window.__TAURI__.core.invoke(
 | Command | Args | Result |
 |---|---|---|
 | `get_repo_dir` | | path or `null` |
-| `set_repo_dir` | `path` | saves it; error if it is not a folder |
+| `set_repo_dir` | `path` | saves it; error if it is not an absolute path to a folder. A broken config file is replaced |
 | `list_projects` | | `[{name, description}]` |
 | `list_features` | `project` | open features `[{name, description, path, error?}]` |
 | `get_feature` | `project, feature` | open feature with `phases: [{file, name, description, status, updated_at, error?}]` in order |
@@ -224,7 +224,7 @@ crates/slipway-cli/   # `slipway` binary: check, status, hook
 src-tauri/            # Tauri v2 app: config file and read commands over slipway-core
 ```
 
-The crates are the start of the move to a Tauri app on markdown files (`PLAN.md`). The Node app does not use them. `cargo test` runs their tests (and builds `src-tauri`, which has none); the core tests make a temp repos folder with real git repos and worktrees, the CLI tests run the built `slipway` binary on temp folders.
+The crates are the start of the move to a Tauri app on markdown files (`PLAN.md`). The Node app does not use them. `cargo test` runs their tests (`src-tauri` has none and is not a default workspace member); the core tests make a temp repos folder with real git repos and worktrees, the CLI tests run the built `slipway` binary on temp folders.
 
 The server uses built-in modules only (`node:http`, `node:sqlite`, `node:fs`, `node:path`). The UI is vanilla JS with no build step.
 `web/shared/rules.js` is the single source of validation. The UI runs it for early feedback; the server runs it on every write.

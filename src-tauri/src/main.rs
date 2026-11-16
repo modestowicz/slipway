@@ -45,30 +45,32 @@ fn project(app: &AppHandle, name: &str) -> Result<Project, String> {
         .ok_or_else(|| format!("project not found: {name}"))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_repo_dir(app: AppHandle) -> Result<Option<PathBuf>, String> {
     Ok(read_config(&app)?.repo_dir)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_repo_dir(app: AppHandle, path: PathBuf) -> Result<(), String> {
-    if !path.is_dir() {
-        return Err(format!("not a folder: {}", path.display()));
+    if !path.is_absolute() || !path.is_dir() {
+        return Err(format!("not an absolute path to a folder: {}", path.display()));
     }
-    let mut config = read_config(&app)?;
+    // A broken config file is replaced, so picking a folder always recovers.
+    let mut config = read_config(&app).unwrap_or_default();
     config.repo_dir = Some(path);
+    let json = serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?;
     let file = config_path(&app)?;
     fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
-    write_atomic(&file, &serde_json::to_vec_pretty(&config).unwrap()).map_err(|e| e.to_string())
+    write_atomic(&file, &json).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_projects(app: AppHandle) -> Result<Vec<Value>, String> {
     let projects = scan(&repo_dir(&app)?).map_err(|e| e.to_string())?;
     Ok(projects.into_iter().map(|p| json!({"name": p.name, "description": p.description})).collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_features(app: AppHandle, project: String) -> Result<Vec<Value>, String> {
     let features = self::project(&app, &project)?.features;
     Ok(features
@@ -83,7 +85,7 @@ fn list_features(app: AppHandle, project: String) -> Result<Vec<Value>, String> 
         .collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_feature(app: AppHandle, project: String, feature: String) -> Result<Feature, String> {
     self::project(&app, &project)?
         .features
@@ -92,7 +94,7 @@ fn get_feature(app: AppHandle, project: String, feature: String) -> Result<Featu
         .ok_or_else(|| format!("feature not found: {feature}"))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_archive(app: AppHandle, project: String) -> Result<Value, String> {
     let mut archive = serde_json::to_value(self::project(&app, &project)?.archive).unwrap();
     // Merged features are done as a whole: their phase statuses are not shown.
