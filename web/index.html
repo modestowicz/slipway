@@ -13,13 +13,18 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <header>
+  <header data-tauri-drag-region="deep">
     <h1><img src="icon.svg" alt="" width="28" height="28"> Slipway</h1>
     <div class="toolbar">
       <label class="project-picker"><span>Project</span> <select id="project-select"></select></label>
       <label class="terminal-command"><span>Terminal</span> <input id="terminal-command" placeholder="command" autocomplete="off" spellcheck="false"></label>
       <button type="button" id="new-project">New project</button>
       <button type="button" id="repo-dir">Repos folder</button>
+    </div>
+    <div class="window-controls">
+      <button type="button" id="window-minimize" aria-label="Minimize"><svg viewBox="0 0 10 10" width="10" height="10"><path d="M0 5.5h10"/></svg></button>
+      <button type="button" id="window-maximize" aria-label="Maximize"><svg class="maximize-icon" viewBox="0 0 10 10" width="10" height="10"><rect x="0.5" y="0.5" width="9" height="9"/></svg><svg class="restore-icon" viewBox="0 0 10 10" width="10" height="10"><rect x="0.5" y="2.5" width="7" height="7"/><path d="M2.5 2.5v-2h7v7h-2"/></svg></button>
+      <button type="button" id="window-close" aria-label="Close"><svg viewBox="0 0 10 10" width="10" height="10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
     </div>
   </header>
   <p id="error" class="banner" role="alert" hidden></p>

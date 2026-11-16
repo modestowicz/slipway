@@ -106,6 +106,8 @@ header {
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
 }
+/* Room for the macOS traffic lights, drawn over the header (tauri.macos.conf.json). */
+.mac header { padding-left: 90px; }
 header h1 {
   display: flex;
   align-items: center;
@@ -115,6 +117,24 @@ header h1 {
   letter-spacing: -0.02em;
 }
 header h1 img { border-radius: 7px; box-shadow: var(--shadow); }
+/* Window buttons flush to the top-right corner, like a native title bar; padding keeps the toolbar clear of them. */
+html:not(.mac) header { padding-right: 162px; }
+.mac .window-controls { display: none; }
+.window-controls { position: absolute; top: 0; right: 0; display: flex; height: var(--header-h); }
+.window-controls button {
+  width: 46px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+.window-controls button:hover { background: var(--hover); color: var(--text); }
+#window-close:hover { background: #e81123; color: #fff; }
+.window-controls svg { fill: none; stroke: currentColor; stroke-width: 1; }
+.restore-icon, .maximized .maximize-icon { display: none; }
+.maximized .restore-icon { display: inline; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .project-picker { display: flex; align-items: center; gap: 8px; margin-right: 4px; }
 .project-picker span { color: var(--muted); font-size: 13px; font-weight: 500; }
@@ -325,7 +345,7 @@ dialog::backdrop { background: rgb(16 24 40 / 0.4); }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 @media (max-width: 760px) {
-  header { position: static; padding: 12px 16px; }
+  header { padding: 12px 16px; }
   .toolbar { margin-left: 0; width: 100%; }
   .project-picker { flex-basis: 100%; margin: 0 0 4px; }
   .project-picker select { flex: 1; min-width: 0; }

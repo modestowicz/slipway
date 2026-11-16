@@ -8,7 +8,7 @@
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "Slipway", "width": 1200, "height": 800 }]
+    "windows": [{ "title": "Slipway", "width": 1200, "height": 800, "decorations": false }]
   },
   "bundle": {
     "active": true,

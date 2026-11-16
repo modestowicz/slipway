@@ -3,6 +3,9 @@ import * as api from './api.js';
 const STATUSES = ['todo', 'inprogress', 'blocked', 'done'];
 const LABELS = { todo: 'To do', inprogress: 'In progress', blocked: 'Blocked', done: 'Done' };
 
+// The header is the title bar: macOS draws its own window buttons over it, other platforms get the app's.
+if (navigator.userAgent.includes('Mac')) document.documentElement.classList.add('mac');
+
 const $ = id => document.getElementById(id);
 
 const state = { repoDir: null, projects: [], project: null, tab: 'board', features: [], feature: null, archive: [] };
@@ -388,6 +391,16 @@ $('project-select').addEventListener('change', e => go(projectHash(e.target.valu
 $('repo-dir').addEventListener('click', pickRepoDir);
 $('new-project').addEventListener('click', () => openCreate('project'));
 $('terminal-command').addEventListener('change', saveTerminalCommand);
+$('window-minimize').addEventListener('click', api.minimizeWindow);
+$('window-maximize').addEventListener('click', api.toggleMaximizeWindow);
+$('window-close').addEventListener('click', api.closeWindow);
+async function updateMaximize() {
+  const maximized = await api.isWindowMaximized();
+  $('window-maximize').classList.toggle('maximized', maximized);
+  $('window-maximize').setAttribute('aria-label', maximized ? 'Restore' : 'Maximize');
+}
+api.onWindowResized(updateMaximize);
+updateMaximize();
 addEventListener('hashchange', load);
 // Pick up hand edits when the window gets focus again.
 addEventListener('focus', load);

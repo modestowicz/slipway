@@ -117,6 +117,26 @@ test('without a repos folder, shows the folder picker screen', async () => {
   assert.equal(await run(`return document.getElementById('repo-dir').hidden`), true);
 });
 
+// Maximize and minimize need a window manager, which the test display may not have; close would end the session.
+test('the header is the title bar: no decorations, window buttons, a drag region', async () => {
+  assert.equal(await run('return window.__TAURI__.window.getCurrentWindow().isDecorated()'), false);
+  assert.deepEqual(await run(`return [...document.querySelectorAll('.window-controls button')].map(b => [b.getAttribute('aria-label'), b.offsetWidth > 0])`),
+    [['Minimize', true], ['Maximize', true], ['Close', true]]);
+  assert.equal(await run(`return document.querySelector('header').dataset.tauriDragRegion`), 'deep');
+});
+
+test('in a narrow window, the window buttons stay in view when the page scrolls', async () => {
+  await wd('POST', `/session/${session}/window/rect`, { width: 700, height: 600 });
+  try {
+    await until('return innerWidth <= 760');
+    assert.equal(await run(`document.body.style.height = '3000px'; scrollTo(0, 500);
+      return document.querySelector('.window-controls').getBoundingClientRect().top`), 0);
+  } finally {
+    await run(`document.body.style.height = ''; scrollTo(0, 0)`);
+    await wd('POST', `/session/${session}/window/rect`, { width: 1200, height: 800 });
+  }
+});
+
 test('with a repos folder, shows the first project and its first feature', async () => {
   mkdirSync(join(configHome, 'com.modestowicz.slipway'), { recursive: true });
   writeFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), JSON.stringify({ repo_dir: repos }));

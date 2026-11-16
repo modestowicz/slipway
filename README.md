@@ -68,6 +68,7 @@ npm run tauri dev                        # run the app
 npx tauri build                          # release build and installers
 ```
 
+The header is the window's title bar: drag its empty space to move the window, double-click it to maximize. On macOS the native traffic lights sit at its left end; on Windows and Linux the window has no native title bar, and the header has minimize, maximize and close buttons at its right end.
 The first start shows a button that opens the native folder picker for the repos folder; the **Repos folder** button in the header changes it later.
 The project screen has two tabs: **Board** (open features in the sidebar, phases in four status columns) and **Archive** (merged features, phases as an ordered list without status). Cards are read-only. **Edit description** under a feature's description rewrites its `meta.md`.
 **New project** in the header and **New feature** in the sidebar open a create form (name, description; the feature form shows the new worktree path). Errors, including git's stderr, show in the form.
@@ -128,6 +129,7 @@ The UI tests need `tauri-driver` (`cargo install tauri-driver`), `WebKitWebDrive
 Cargo.toml             # workspace: crates/*, src-tauri
 crates/slipway-core/   # names, phase parsing, validation, scan, atomic write, CLAUDE.md instructions, git create, watcher; no Tauri
 src-tauri/             # Tauri v2 app: config file, commands over slipway-core, `change` event, terminals (portable-pty)
+                       # tauri.macos.conf.json: native title bar over the header on macOS, replacing the window settings
 web/index.html         # single page, loaded by the app; no build step
 web/app.js             # UI state, routes, board, archive, create forms, terminal view
 web/api.js             # the only module that talks to the backend (invoke, listen, dialog, channels)
@@ -144,5 +146,6 @@ tests/ui/              # UI tests over tauri-driver
 - Worktrees outside the repos folder, or not named `<Project>-<feature>`, are not found.
 - UI tests run only on Linux (WebKitGTK). WKWebView (macOS) and WebView2 (Windows) are checked by hand: the folder picker, git lookup from a Finder or Start menu launch, file watching, and the terminal.
 - macOS asks for folder access the first time the app reads a repos folder under `~/Documents`, `~/Desktop` or `~/Downloads`. A sandboxed build (Mac App Store) cannot read arbitrary folders; distribute unsandboxed.
+- Window chrome is checked by hand: the traffic lights' position on macOS; edge resizing, the shadow and drag under the window manager on Windows and Linux. Windows 11 snap layouts on hover of the maximize button are not shown. Double-clicking the header always maximizes, even when the macOS setting says minimize or do nothing.
 - Code signing, notarization, installers and auto-update are out of scope.
 - Terminal: reloading the webview loses the terminal's screen; the process keeps running, and new output shows after **Terminal** reattaches. Clipboard keys (Cmd+C/V in WKWebView), image paste into Claude Code and ConPTY on Windows are checked by hand. A background process that keeps the PTY open delays the exit message until it ends.

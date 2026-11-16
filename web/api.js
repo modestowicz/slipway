@@ -29,5 +29,13 @@ export const terminalResize = (project, feature, cols, rows) => invoke('terminal
 // Calls back with {project, feature, id, code} when a terminal process exits.
 export const onTerminalExit = callback => window.__TAURI__.event.listen('terminal_exit', e => callback(e.payload));
 
+// The window buttons in the header (Windows and Linux; macOS draws native ones).
+const appWindow = () => window.__TAURI__.window.getCurrentWindow();
+export const minimizeWindow = () => appWindow().minimize();
+export const toggleMaximizeWindow = () => appWindow().toggleMaximize();
+export const closeWindow = () => appWindow().close();
+export const isWindowMaximized = () => appWindow().isMaximized();
+export const onWindowResized = callback => appWindow().onResized(callback);
+
 // Calls back after a change on disk.
 export const onChange = callback => window.__TAURI__.event.listen('change', callback);
