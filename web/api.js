@@ -16,14 +16,16 @@ export const getArchive = project => invoke('get_archive', { project });
 
 export const setTerminalCommand = (project, command) => invoke('set_terminal_command', { project, command });
 // Starts the feature's process unless it runs, then streams its output to onData as Uint8Array chunks.
+// Resolves to the process id that its terminal_exit event carries.
 export function terminalOpen(project, feature, cols, rows, onData) {
   const channel = new window.__TAURI__.core.Channel();
   channel.onmessage = data => onData(new Uint8Array(data));
   return invoke('terminal_open', { project, feature, cols, rows, onData: channel });
 }
+// data: an array of bytes.
 export const terminalWrite = (project, feature, data) => invoke('terminal_write', { project, feature, data });
 export const terminalResize = (project, feature, cols, rows) => invoke('terminal_resize', { project, feature, cols, rows });
-// Calls back with {project, feature, code} when a terminal process exits.
+// Calls back with {project, feature, id, code} when a terminal process exits.
 export const onTerminalExit = callback => window.__TAURI__.event.listen('terminal_exit', e => callback(e.payload));
 
 // Calls back after a change on disk.

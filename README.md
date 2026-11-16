@@ -113,7 +113,7 @@ Each project can have a terminal command, for example `aicode`, set in the **Ter
 
 - The process runs in a PTY in the feature worktree with `TERM=xterm-256color`: on macOS and Linux as `$SHELL -l -c '<command>'` (falling back to `/bin/sh`), so your login `PATH` applies; on Windows as `cmd /c <command>` through ConPTY. The command is your own config, so unlike git it runs through a shell on purpose.
 - One process per feature. It keeps running while you look at the backlog or another feature, and the terminal keeps its screen.
-- When it exits, the terminal shows the exit code, and **Terminal** starts a new process.
+- When it exits, the terminal shows the exit code. It stays ended until you click **Terminal**, which starts a new process.
 - All processes are killed when the app quits.
 
 Creating, the only git writes Slipway makes:
@@ -133,8 +133,8 @@ Commands, callable from the devtools console with `window.__TAURI__.core.invoke(
 | `set_repo_dir` | `path` | saves it and watches it; error if it is not an absolute path to a folder. A broken config file is replaced |
 | `list_projects` | | `[{name, description, terminal_command?}]` |
 | `set_terminal_command` | `project, command` | saves it in the config; empty removes it |
-| `terminal_open` | `project, feature, cols, rows, onData` | starts the process unless one runs for this feature, then streams its output as raw bytes (`ArrayBuffer`) to the `onData` channel, replacing an earlier channel |
-| `terminal_write` | `project, feature, data` | sends input to the process |
+| `terminal_open` | `project, feature, cols, rows, onData` | starts the process unless one runs for this feature (then it only resizes the PTY), and streams its output as raw bytes (`ArrayBuffer`) to the `onData` channel, replacing an earlier channel. The exit code note comes last on the channel. Returns the process id |
+| `terminal_write` | `project, feature, data` | sends input bytes (an array of numbers) to the process |
 | `terminal_resize` | `project, feature, cols, rows` | resizes the PTY |
 | `create_project` | `name, description` | path of the new repo; error if the folder exists |
 | `list_features` | `project` | open features `[{name, description, path, error?}]` |
@@ -142,7 +142,7 @@ Commands, callable from the devtools console with `window.__TAURI__.core.invoke(
 | `get_feature` | `project, feature` | open feature with `phases: [{file, name, description, status, updated_at, error?}]` in order |
 | `get_archive` | `project` | merged features with `phases` in order, without `status` |
 
-Events: `change` with `{project}` after a change on disk, and `terminal_exit` with `{project, feature, code}` when a terminal process exits.
+Events: `change` with `{project}` after a change on disk, and `terminal_exit` with `{project, feature, id, code}` when a terminal process exits.
 
 ## Tests
 

@@ -278,6 +278,13 @@ test('switching to the backlog and back keeps the process and its output', async
 test('exit shows the code, and Terminal starts a new process', async () => {
   await type([CTRL, 'd']);
   await untilScreen('[process exited with code 3]');
+  // A re-render of the exited terminal, here from switching features, does not start it again.
+  await navigate('#/projects/Example/features/broken');
+  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'broken'`);
+  await navigate('#/projects/Example/features/new-feature');
+  await until(`return document.querySelector('.terminal')`);
+  await new Promise(r => setTimeout(r, 500));
+  assert.equal((await screen()).filter(l => l === 'ready').length, 1);
   await run(`document.getElementById('show-terminal').click()`);
   await untilScreen('ready', 2);
 });

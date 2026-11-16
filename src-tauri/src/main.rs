@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -135,8 +136,11 @@ fn set_terminal_command(app: AppHandle, project: String, command: String) -> Res
 
 /// A process in a PTY, one per feature.
 struct Terminal {
+    /// Tells this process's `terminal_exit` from a later process's in the same feature.
+    id: u64,
     master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
+    /// Own lock: a write blocks while the PTY's input buffer is full, which must not block other terminals.
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
     /// Swapped when the UI reattaches, for example after a webview reload.
     output: Arc<Mutex<Channel>>,
@@ -145,6 +149,8 @@ struct Terminal {
 /// Running terminals by `(project, feature)`.
 #[derive(Default)]
 struct Terminals(Mutex<HashMap<(String, String), Terminal>>);
+
+static NEXT_TERMINAL_ID: AtomicU64 = AtomicU64::new(1);
 
 fn pty_size(cols: u16, rows: u16) -> PtySize {
     PtySize { cols, rows, pixel_width: 0, pixel_height: 0 }
@@ -172,13 +178,15 @@ fn terminal_open(
     cols: u16,
     rows: u16,
     on_data: Channel,
-) -> Result<(), String> {
+) -> Result<u64, String> {
     let state = app.state::<Terminals>();
     let mut terminals = state.0.lock().unwrap();
     let key = (project, feature);
     if let Some(t) = terminals.get(&key) {
         *t.output.lock().unwrap() = on_data;
-        return Ok(());
+        // The reattaching UI may have another size than the one the PTY has.
+        t.master.resize(pty_size(cols, rows)).map_err(|e| e.to_string())?;
+        return Ok(t.id);
     }
     let (project, feature) = &key;
     let command = read_config(&app)?
@@ -195,7 +203,8 @@ fn terminal_open(
     // Only the child keeps the slave open, so the reader ends when the child's side closes.
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    let writer = Arc::new(Mutex::new(pair.master.take_writer().map_err(|e| e.to_string())?));
+    let id = NEXT_TERMINAL_ID.fetch_add(1, Ordering::Relaxed);
     let killer = child.clone_killer();
     let output = Arc::new(Mutex::new(on_data));
 
@@ -209,17 +218,21 @@ fn terminal_open(
     });
     let handle = app.clone();
     let k = key.clone();
+    let out = output.clone();
     thread::spawn(move || {
         let code = child.wait().map_or(1, |s| s.exit_code());
         // Dropping the master ends the reader on Windows (ConPTY); on Unix it drains what is left first.
         handle.state::<Terminals>().0.lock().unwrap().remove(&k);
         let _ = reading.join();
-        let _ = handle.emit("terminal_exit", json!({"project": k.0, "feature": k.1, "code": code}));
+        // Through the output channel, not the event, so it shows after the last output.
+        let note = format!("\r\n[process exited with code {code}]\r\n");
+        let _ = out.lock().unwrap().send(InvokeResponseBody::Raw(note.into_bytes()));
+        let _ = handle.emit("terminal_exit", json!({"project": k.0, "feature": k.1, "id": id, "code": code}));
     });
 
     // The waiter's remove blocks on this lock until the insert is done.
-    terminals.insert(key, Terminal { master: pair.master, writer, killer, output });
-    Ok(())
+    terminals.insert(key, Terminal { id, master: pair.master, writer, killer, output });
+    Ok(id)
 }
 
 #[tauri::command(async)]
@@ -259,11 +272,11 @@ fn get_archive(app: AppHandle, project: String) -> Result<Value, String> {
 }
 
 #[tauri::command(async)]
-fn terminal_write(app: AppHandle, project: String, feature: String, data: String) -> Result<(), String> {
+fn terminal_write(app: AppHandle, project: String, feature: String, data: Vec<u8>) -> Result<(), String> {
     let state = app.state::<Terminals>();
-    let mut terminals = state.0.lock().unwrap();
-    let t = terminals.get_mut(&(project, feature)).ok_or("terminal not running")?;
-    t.writer.write_all(data.as_bytes()).and_then(|()| t.writer.flush()).map_err(|e| e.to_string())
+    let writer = state.0.lock().unwrap().get(&(project, feature)).ok_or("terminal not running")?.writer.clone();
+    let mut writer = writer.lock().unwrap();
+    writer.write_all(&data).and_then(|()| writer.flush()).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]

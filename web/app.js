@@ -45,8 +45,14 @@ function terminalFor(project, feature) {
   const term = new Terminal({ cursorBlink: true, fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 13 });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
-  t = { term, fit, el: h('div', { class: 'terminal' }), opened: false, running: false };
-  term.onData(data => { if (t.running) api.terminalWrite(project, feature, data).catch(() => {}); });
+  // exited: the process ended and stays ended until the user clicks Terminal.
+  t = { term, fit, el: h('div', { class: 'terminal' }), opened: false, running: false, exited: false, id: null, input: Promise.resolve() };
+  // Chained, so keystrokes reach the PTY in order: commands run concurrently in the backend.
+  const send = bytes => { if (t.running) t.input = t.input.then(() => api.terminalWrite(project, feature, bytes)).catch(() => {}); };
+  const encoder = new TextEncoder();
+  term.onData(data => send([...encoder.encode(data)]));
+  // Non-UTF-8 input such as legacy mouse reports: one byte per character.
+  term.onBinary(data => send(Array.from(data, c => c.charCodeAt(0) & 0xff)));
   term.onResize(({ cols, rows }) => { if (t.running) api.terminalResize(project, feature, cols, rows).catch(() => {}); });
   // Fit only while shown: a detached element measures 0 and would shrink the PTY.
   new ResizeObserver(() => { if (t.el.isConnected && t.el.offsetWidth) t.fit.fit(); }).observe(t.el);
@@ -62,30 +68,39 @@ async function attachTerminal(project, feature) {
     t.opened = true;
   }
   t.fit.fit();
-  if (t.running) return;
+  if (t.running || t.exited) return;
   t.running = true;
+  t.id = null;
   try {
-    await api.terminalOpen(project, feature, t.term.cols, t.term.rows, data => t.term.write(data));
+    t.id = await api.terminalOpen(project, feature, t.term.cols, t.term.rows, data => t.term.write(data));
   } catch (err) {
     t.running = false;
+    t.exited = true;
     t.term.write(`\r\n[could not start: ${message(err)}]\r\n`);
   }
 }
 
 function showTerminal(show) {
   const key = featureKey(state.project.name, state.feature.name);
-  if (show) terminalShown.add(key);
-  else terminalShown.delete(key);
+  if (show) {
+    terminalShown.add(key);
+    const t = terminals.get(key);
+    if (t) t.exited = false;
+  } else {
+    terminalShown.delete(key);
+  }
   render();
   // Queued after the render's attach, which opens the terminal.
   if (show) queueMicrotask(() => terminalFor(state.project.name, state.feature.name).term.focus());
 }
 
-api.onTerminalExit(({ project, feature, code }) => {
+// The exit code itself comes through the output channel, after the last output.
+api.onTerminalExit(({ project, feature, id }) => {
   const t = terminals.get(featureKey(project, feature));
-  if (!t?.running) return;
+  // An earlier process of this feature. A null id: terminal_open has not answered yet for a fast exit.
+  if (!t || (t.id !== null && t.id !== id)) return;
   t.running = false;
-  t.term.write(`\r\n[process exited with code ${code}]\r\n`);
+  t.exited = true;
 });
 
 let errorTimer;
