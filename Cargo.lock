@@ -3197,15 +3197,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "slipway-cli"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "slipway-core",
- "tempfile",
-]
-
-[[package]]
 name = "slipway-core"
 version = "0.1.0"
 dependencies = [

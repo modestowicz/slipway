@@ -3,7 +3,7 @@ mod common;
 use std::fs;
 
 use common::Repos;
-use slipway_core::{Status, check, set_status, write_atomic};
+use slipway_core::{add_instructions, write_atomic};
 
 #[test]
 fn atomic_write_replaces_and_leaves_no_temp_file() {
@@ -15,50 +15,43 @@ fn atomic_write_replaces_and_leaves_no_temp_file() {
 }
 
 #[test]
-fn set_status_keeps_the_body() {
+fn instructions_are_added_once() {
     let r = Repos::new();
-    let path = r.write("10-a.md", "---\r\nstatus: todo\r\n---\r\n# A\r\n\r\nBody\r\n");
-    set_status(&path, Status::Blocked).unwrap();
-    assert_eq!(fs::read_to_string(&path).unwrap(), "---\r\nstatus: blocked\r\n---\r\n# A\r\n\r\nBody\r\n");
+    add_instructions(r.path()).unwrap();
+    let created = fs::read_to_string(r.path().join("CLAUDE.md")).unwrap();
+    assert!(created.starts_with("<!-- slipway -->\n## Backlog"));
+    add_instructions(r.path()).unwrap();
+    assert_eq!(fs::read_to_string(r.path().join("CLAUDE.md")).unwrap(), created);
+
+    let other = Repos::new();
+    other.write("CLAUDE.md", "# Project\nRules");
+    add_instructions(other.path()).unwrap();
+    assert_eq!(fs::read_to_string(other.path().join("CLAUDE.md")).unwrap(), format!("# Project\nRules\n\n{created}"));
 }
 
 #[test]
-fn set_status_refuses_invalid_files() {
-    let r = Repos::new();
-    for (file, content, error) in [
-        ("10-a.md", "---\nstatus: todo\n# A\n", "not closed"),
-        ("10-a.md", "---\nowner: me\n---\n# A\n", "unknown key: owner"),
-        ("notes.md", "# A\n", "file name"),
-    ] {
-        let path = r.write(file, content);
-        assert!(set_status(&path, Status::Done).unwrap_err().contains(error), "{content}");
-        assert_eq!(fs::read_to_string(&path).unwrap(), content);
+fn instructions_keep_bytes_and_line_endings_before_them() {
+    for (before, sep) in [("\n\n", ""), ("A\r\n\r\n", ""), ("A\r\n", "\n"), ("A\n", "\n"), ("A", "\n\n")] {
+        let r = Repos::new();
+        r.write("CLAUDE.md", before);
+        add_instructions(r.path()).unwrap();
+        let after = fs::read_to_string(r.path().join("CLAUDE.md")).unwrap();
+        assert!(after.starts_with(&format!("{before}{sep}<!-- slipway -->")), "{before:?}: {after:?}");
     }
-    // An unknown status is fixed, not refused.
-    let path = r.write("20-b.md", "---\nstatus: later\n---\n# B\n");
-    set_status(&path, Status::Done).unwrap();
-    assert_eq!(fs::read_to_string(&path).unwrap(), "---\nstatus: done\n---\n# B\n");
+    // Not UTF-8: appended to, not refused.
+    let r = Repos::new();
+    fs::write(r.path().join("CLAUDE.md"), b"\xff\n").unwrap();
+    add_instructions(r.path()).unwrap();
+    assert!(fs::read(r.path().join("CLAUDE.md")).unwrap().starts_with(b"\xff\n\n<!-- slipway -->"));
 }
 
+#[cfg(unix)]
 #[test]
-fn check_lists_errors_per_file() {
+fn instructions_keep_a_symlinked_claude_md() {
     let r = Repos::new();
-    r.write("backlog/meta.md", "");
-    r.write("backlog/ok/meta.md", "Fine");
-    r.write("backlog/ok/10-a.md", "# A");
-    r.write("backlog/bad/meta.md", "");
-    r.write("backlog/bad/10-a.md", "# A");
-    r.write("backlog/bad/10-b.md", "no heading");
-    let backlog = r.path().join("backlog");
-    let errors = check(&backlog).unwrap();
-    let bad = backlog.join("bad");
-    assert_eq!(
-        errors,
-        [
-            (bad.join("meta.md"), "meta.md is empty".to_string()),
-            (bad.join("10-a.md"), "duplicate number: 10".to_string()),
-            (bad.join("10-b.md"), "no # heading; duplicate number: 10".to_string()),
-        ]
-    );
-    assert!(check(&r.path().join("missing")).is_err());
+    r.write("AGENTS.md", "Rules\n");
+    std::os::unix::fs::symlink("AGENTS.md", r.path().join("CLAUDE.md")).unwrap();
+    add_instructions(r.path()).unwrap();
+    assert!(fs::symlink_metadata(r.path().join("CLAUDE.md")).unwrap().file_type().is_symlink());
+    assert!(fs::read_to_string(r.path().join("AGENTS.md")).unwrap().contains("<!-- slipway -->"));
 }

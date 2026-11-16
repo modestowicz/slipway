@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{valid_name, write_atomic};
+use crate::{add_instructions, valid_name, write_atomic};
 
 /// The `git` binary. An app started from Finder, the Dock or the Start menu does not get the shell's `PATH`,
 /// so the usual install folders are tried after it.
@@ -87,5 +87,9 @@ pub fn create_feature(repos: &Path, project: &str, name: &str, description: &str
     let dir = worktree.join("backlog").join(name);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     write_atomic(&dir.join("meta.md"), description.as_bytes()).map_err(|e| e.to_string())?;
+    // The feature exists by now, so a failure here must not report it as not created. The next description save retries.
+    if let Err(e) = add_instructions(&worktree) {
+        eprintln!("adding instructions: {e}");
+    }
     Ok(worktree)
 }

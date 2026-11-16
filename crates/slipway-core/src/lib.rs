@@ -1,4 +1,4 @@
-//! Slipway core: names, phase files, the scan of a repos folder, the status rewrite, creating projects and features, and watching for changes.
+//! Slipway core: names, phase files, the scan of a repos folder, creating projects and features, and watching for changes.
 
 mod git;
 mod phase;
@@ -7,10 +7,10 @@ mod watch;
 mod write;
 
 pub use git::{create_feature, create_project, find_git};
-pub use phase::{Phase, Status, parse_phase, rewrite_status, sort_phases};
-pub use scan::{Feature, Project, check, scan, scan_project};
+pub use phase::{Phase, Status, parse_phase, sort_phases};
+pub use scan::{Feature, Project, scan, scan_project};
 pub use watch::{Watcher, watch};
-pub use write::{set_status, write_atomic};
+pub use write::{add_instructions, write_atomic};
 
 /// A project or feature name that is a valid folder and branch name on every platform.
 pub fn valid_name(name: &str) -> bool {

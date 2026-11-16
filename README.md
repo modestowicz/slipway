@@ -54,41 +54,9 @@ Schema and handlers
 
 Invalid files are shown, never hidden: a small error icon next to the title, with the error on hover. An invalid phase goes in the Blocked column whatever its status. A phase without a `# ` heading uses its file name as its name.
 
-## CLI for agents
+## Claude Code instructions
 
-`slipway` checks backlog files in a feature worktree and sets phase status. It works on files only and does not need the app.
-
-Install (needs a Rust toolchain; it has no GUI dependencies, so it builds headless in agent containers):
-
-```sh
-cargo install --path crates/slipway-cli
-```
-
-```sh
-slipway check [dir]              # default ./backlog; prints file: error lines, exit 1 if any
-slipway status <file> <status>   # todo, inprogress, blocked or done; rewrites only the status line
-slipway hook                     # Claude Code PostToolUse hook, see below
-```
-
-- `check` treats each subfolder of `dir` as a feature: `meta.md` must exist and be non-empty, and each other `.md` file must be a valid phase (`<number>-<slug>.md`, optional `status:` frontmatter, a `# ` heading, no duplicate numbers).
-- `status` keeps the body and the file's line endings. It adds the frontmatter if there is none, and fixes an unknown status. It refuses, and leaves the file as it is, if the result would still be an invalid phase. It writes atomically (temp file, then rename).
-- `hook` reads the hook JSON on stdin and takes `tool_input.file_path`. If the file is under a `backlog/` folder at a worktree root (next to `.git`), it checks that folder. On errors it prints them to stderr and exits 2, so Claude Code sends them back to the agent. Otherwise it exits 0. Unreadable input exits 1.
-
-Hook entry for `settings.json`:
-
-```json
-{ "hooks": { "PostToolUse": [{ "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "slipway hook" }] }] } }
-```
-
-Snippet for a project's CLAUDE.md:
-
-```markdown
-## Backlog
-- This feature's plan is `backlog/<feature>/meta.md`; its phases are `backlog/<feature>/<number>-<slug>.md`. Edit them directly.
-- A phase file starts with an optional `status:` frontmatter, then a `# Name` heading and the description.
-- Change status with `slipway status <file> <todo|inprogress|blocked|done>`.
-- Set a phase to `done` in the same commit as the code that completes it.
-```
+Creating a feature, and saving its description, adds a `## Backlog` block to `CLAUDE.md` in the feature worktree (the file is created if missing). The block starts with `<!-- slipway -->`, so it is added only once; delete the whole block to have it added again. It tells the agent where its backlog files are, their format, and to set a phase to `done` in the same commit as its code. It is not feature-specific: it is committed with the feature, and features created from `main` after the merge already have it. The agent edits the backlog files directly, and the app shows invalid files with an error icon.
 
 ## Desktop app
 
@@ -138,9 +106,9 @@ Commands, callable from the devtools console with `window.__TAURI__.core.invoke(
 | `terminal_resize` | `project, feature, cols, rows` | resizes the PTY |
 | `create_project` | `name, description` | path of the new repo; error if the folder exists |
 | `list_features` | `project` | open features `[{name, description, path, error?}]` |
-| `create_feature` | `project, name, description` | path of the new worktree; error if the folder or branch exists or the description is empty |
+| `create_feature` | `project, name, description` | path of the new worktree, with the `CLAUDE.md` instructions; error if the folder or branch exists or the description is empty |
 | `get_feature` | `project, feature` | open feature with `phases: [{file, name, description, status, updated_at, error?}]` in order |
-| `set_feature_description` | `project, feature, description` | rewrites the open feature's `meta.md`; error if the description is empty |
+| `set_feature_description` | `project, feature, description` | rewrites the open feature's `meta.md` and adds the `CLAUDE.md` instructions if missing; error if the description is empty |
 | `get_archive` | `project` | merged features with `phases` in order, without `status` |
 
 Events: `change` with `{project}` after a change on disk, and `terminal_exit` with `{project, feature, id, code}` when a terminal process exits.
@@ -148,7 +116,7 @@ Events: `change` with `{project}` after a change on disk, and `terminal_exit` wi
 ## Tests
 
 ```sh
-cargo test        # slipway-core and slipway-cli; needs git
+cargo test        # slipway-core; needs git
 npm run test:ui   # builds the debug app (`tauri build --debug --no-bundle`), then drives it with tauri-driver; Linux only
 ```
 
@@ -158,8 +126,7 @@ The UI tests need `tauri-driver` (`cargo install tauri-driver`), `WebKitWebDrive
 
 ```
 Cargo.toml             # workspace: crates/*, src-tauri
-crates/slipway-core/   # names, phase parsing, validation, scan, check, atomic write, status rewrite, git create, watcher; no Tauri
-crates/slipway-cli/    # `slipway` binary: check, status, hook
+crates/slipway-core/   # names, phase parsing, validation, scan, atomic write, CLAUDE.md instructions, git create, watcher; no Tauri
 src-tauri/             # Tauri v2 app: config file, commands over slipway-core, `change` event, terminals (portable-pty)
 web/index.html         # single page, loaded by the app; no build step
 web/app.js             # UI state, routes, board, archive, create forms, terminal view
@@ -169,11 +136,11 @@ web/vendor/xterm/      # xterm.js and its fit addon, vendored UMD builds; versio
 tests/ui/              # UI tests over tauri-driver
 ```
 
-`src-tauri` has no tests of its own (the commands are thin) and is not a default workspace member. `portable-pty` stays in `src-tauri`, so the CLI builds without it.
+`src-tauri` has no tests of its own (the commands are thin) and is not a default workspace member.
 
 ## Known limits
 
-- The CLI must be on the agent's `PATH`. An agent in a container needs it built there (`cargo install`); otherwise hand edits plus the error icons in the app still work.
+- Nothing checks the agent's backlog edits as it makes them: invalid files show only in the app.
 - Worktrees outside the repos folder, or not named `<Project>-<feature>`, are not found.
 - UI tests run only on Linux (WebKitGTK). WKWebView (macOS) and WebView2 (Windows) are checked by hand: the folder picker, git lookup from a Finder or Start menu launch, file watching, and the terminal.
 - macOS asks for folder access the first time the app reads a repos folder under `~/Documents`, `~/Desktop` or `~/Downloads`. A sandboxed build (Mac App Store) cannot read arbitrary folders; distribute unsandboxed.

@@ -14,7 +14,7 @@ use std::thread;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use slipway_core::{Feature, Project, Watcher, scan, scan_project, valid_name, write_atomic};
+use slipway_core::{Feature, add_instructions, Project, Watcher, scan, scan_project, valid_name, write_atomic};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
@@ -266,7 +266,12 @@ fn set_feature_description(app: AppHandle, project: String, feature: String, des
         return Err("a feature needs a description".to_string());
     }
     let path = get_feature(app, project, feature.clone())?.path;
-    write_atomic(&path.join("backlog").join(&feature).join("meta.md"), description.as_bytes()).map_err(|e| e.to_string())
+    write_atomic(&path.join("backlog").join(&feature).join("meta.md"), description.as_bytes()).map_err(|e| e.to_string())?;
+    // The description is saved by now, so a failure here must not report the save as failed.
+    if let Err(e) = add_instructions(&path) {
+        eprintln!("adding instructions: {e}");
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]

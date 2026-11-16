@@ -48,6 +48,7 @@ fn creates_a_project_and_a_feature() {
     let worktree = create_feature(r.path(), "Example", "new-feature", "Plan").unwrap();
     assert_eq!(worktree, r.path().join("Example-new-feature"));
     assert_eq!(git_out(&worktree, &["branch", "--show-current"]), "new-feature");
+    assert!(std::fs::read_to_string(worktree.join("CLAUDE.md")).unwrap().contains("## Backlog"));
 
     let p = scan_project(r.path(), "Example").unwrap().unwrap();
     assert_eq!(p.description, "Example app");
