@@ -10,7 +10,7 @@ Paths are stored as text only. Slipway never reads, validates or executes them, 
 
 ## Run
 
-Requires Node.js `>=22.13`. There are no dependencies, so no `npm install` is needed.
+Requires Node.js `>=22.13`. The server has no dependencies, so `npm start` needs no `npm install`.
 
 ```sh
 npm start   # serves the UI at http://localhost:5173/ and the API at /api
@@ -183,6 +183,30 @@ Snippet for a project's CLAUDE.md:
 - Set a phase to `done` in the same commit as the code that completes it.
 ```
 
+## Desktop app (in progress)
+
+`src-tauri/` is the coming Tauri v2 app (`PLAN.md`). It has no working UI yet: the window shows the old web UI, which still talks to `/api` and fails. `npm start` is still the app.
+
+```sh
+npm install        # once: @tauri-apps/cli
+npm run tauri dev  # opens the window; needs the Tauri system dependencies (WebKitGTK on Linux)
+```
+
+The repos folder is stored in `<app_config_dir>/config.json` as `{"repo_dir": "..."}` (on Linux `~/.config/com.modestowicz.slipway/`). The file is read on every command, so a hand edit applies at once.
+
+Commands, callable from the devtools console with `window.__TAURI__.core.invoke(name, args)`. Errors reject with a string.
+
+| Command | Args | Result |
+|---|---|---|
+| `get_repo_dir` | | path or `null` |
+| `set_repo_dir` | `path` | saves it; error if it is not a folder |
+| `list_projects` | | `[{name, description}]` |
+| `list_features` | `project` | open features `[{name, description, path, error?}]` |
+| `get_feature` | `project, feature` | open feature with `phases: [{file, name, description, status, updated_at, error?}]` in order |
+| `get_archive` | `project` | merged features with `phases` in order, without `status` |
+
+The dialog plugin is loaded (`window.__TAURI__.dialog.open`) for the coming folder picker.
+
 ## Project layout
 
 ```
@@ -197,9 +221,10 @@ tests/ui/             # UI tests over CDP
 Cargo.toml            # Rust workspace for the coming Tauri app (see PLAN.md)
 crates/slipway-core/  # markdown backlogs: names, phase parsing, validation, scan, check, atomic write, status rewrite
 crates/slipway-cli/   # `slipway` binary: check, status, hook
+src-tauri/            # Tauri v2 app: config file and read commands over slipway-core
 ```
 
-The crates are the start of the move to a Tauri app on markdown files (`PLAN.md`). The Node app does not use them. `cargo test` runs their tests; the core tests make a temp repos folder with real git repos and worktrees, the CLI tests run the built `slipway` binary on temp folders.
+The crates are the start of the move to a Tauri app on markdown files (`PLAN.md`). The Node app does not use them. `cargo test` runs their tests (and builds `src-tauri`, which has none); the core tests make a temp repos folder with real git repos and worktrees, the CLI tests run the built `slipway` binary on temp folders.
 
 The server uses built-in modules only (`node:http`, `node:sqlite`, `node:fs`, `node:path`). The UI is vanilla JS with no build step.
 `web/shared/rules.js` is the single source of validation. The UI runs it for early feedback; the server runs it on every write.
