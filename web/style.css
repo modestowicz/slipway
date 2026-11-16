@@ -23,7 +23,7 @@
   --shadow: 0 1px 3px rgb(16 24 40 / 0.08), 0 4px 12px rgb(16 24 40 / 0.05);
   --shadow-lg: 0 24px 48px -12px rgb(16 24 40 / 0.25);
   --radius: 10px;
-  --titlebar-h: 36px;
+  --titlebar-h: 44px;
   --bar-h: 60px;
   --header-h: calc(var(--titlebar-h) + var(--bar-h));
   font: 14px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -103,7 +103,7 @@ header {
   border-bottom: 1px solid var(--border);
 }
 /* Title bar strip: the macOS traffic lights are drawn over its left end (tauri.macos.conf.json), other platforms get the app's buttons at its right end. */
-.titlebar { display: flex; justify-content: flex-end; height: var(--titlebar-h); }
+.titlebar { display: flex; align-items: center; justify-content: flex-end; height: var(--titlebar-h); padding: 0 8px; }
 .bar {
   display: flex;
   align-items: center;
@@ -121,12 +121,13 @@ header h1 {
 }
 header h1 img { border-radius: 7px; box-shadow: var(--shadow); }
 .mac .window-controls { display: none; }
-.window-controls { display: flex; }
+.window-controls { display: flex; gap: 2px; }
 .window-controls button {
-  width: 46px;
+  width: 40px;
+  height: 28px;
   padding: 0;
   border: none;
-  border-radius: 0;
+  border-radius: 6px;
   background: transparent;
   box-shadow: none;
   color: var(--muted);
