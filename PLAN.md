@@ -94,6 +94,8 @@ scripts/export-db.js       # one-off Node export from SQLite
 ```
 
 - `slipway-core` depends only on `serde` and `notify` (with `notify-debouncer-mini`); `tempfile` as a dev-dependency.
+- `src-tauri` adds `portable-pty` for the terminal (section 7). It stays out of `slipway-core`, so the CLI does not pull it in.
+- xterm.js and its fit addon are vendored in `web/vendor/xterm/` (UMD build and CSS, pinned version), so the UI keeps no build step.
 - The CLI depends only on `slipway-core`, so it builds without the GUI libraries (WebKitGTK) and runs headless in agent containers.
 - Atomic write: temp file in the same folder, then `std::fs::rename` (replaces the target on every platform).
 
@@ -131,7 +133,11 @@ and a CLAUDE.md snippet for projects:
 |---|---|---|
 | `get_repo_dir` | | path or `null` |
 | `set_repo_dir` | `path` | saves it, restarts the watchers |
-| `list_projects` | | `[{name, description}]` |
+| `list_projects` | | `[{name, description, terminal_command?}]` |
+| `set_terminal_command` | `project, command` | saves it in the config; empty removes it |
+| `terminal_open` | `project, feature, cols, rows, on_data` | starts the process if none runs for this feature, then streams its output to the `on_data` channel |
+| `terminal_write` | `project, feature, data` | sends input to the process |
+| `terminal_resize` | `project, feature, cols, rows` | resizes the PTY |
 | `create_project` | `name, description` | error if the folder exists |
 | `list_features` | `project` | open features `[{name, description, path, error?}]` |
 | `create_feature` | `project, name, description` | error if the folder or branch exists |
@@ -141,7 +147,7 @@ and a CLAUDE.md snippet for projects:
 - Event `change` with payload `{project}` after any change on disk; the UI reloads.
 - A feature whose folder exists in main's `backlog/` counts as merged: it is in the archive, not on the board, even if its worktree still exists.
 - An invalid feature or phase carries `error` (a string); valid ones have no `error`.
-- Config: `<app_config_dir>/config.json` holds `{"repo_dir": "..."}`. No store plugin.
+- Config: `<app_config_dir>/config.json` holds `{"repo_dir": "...", "terminal_commands": {"<Project>": "aicode"}}`. No store plugin. The terminal command is per machine, so it lives in the config, not in `meta.md`.
 - Watching (`notify`): recursive on `<worktree>/backlog` for each project and feature worktree, plus non-recursive on the repos folder for new folders. Debounce about 150 ms, rescan the affected project, emit `change`. Never watch whole worktrees (`node_modules`, `target`).
 - `tauri.conf.json`: `frontendDist: "../web"`, `withGlobalTauri: true`, no `devUrl`. Capabilities: core defaults plus `dialog:allow-open`.
 
@@ -155,6 +161,16 @@ and a CLAUDE.md snippet for projects:
 - Cards are read-only; no drag and drop.
 - Invalid features and phases show an error icon next to the title, with the error on hover (see section 2).
 - URL hash: `#/projects/<name>/features/<name>` and `#/projects/<name>/archive`.
+
+### Terminal
+
+- Each project can have a terminal command (for example `aicode` for web app projects, `aicodetauri` for desktop app projects). The header edits it for the current project (`set_terminal_command`).
+- In the feature view, a **Terminal** button replaces the board with a terminal (xterm.js); a **Backlog** button switches back. The button is hidden when the project has no command.
+- The process runs in a PTY with the feature worktree as its working directory and `TERM=xterm-256color`. On macOS and Linux it runs as `$SHELL -l -c '<command>'` (falling back to `/bin/sh`), so the user's login `PATH` applies; on Windows as `cmd /c <command>` through ConPTY. The command is the user's own config, so it runs through a shell on purpose, unlike git.
+- One process per feature, kept in a map in Tauri state. It keeps running when the user switches to the backlog or another feature. The UI keeps one xterm instance per feature and reattaches it; `terminal_open` on a running process only swaps the output channel.
+- Output goes over a Tauri `Channel` as raw bytes, written to xterm as `Uint8Array`, so multibyte characters split across reads stay intact.
+- When the process exits, the event `terminal_exit` with `{project, feature, code}` fires; the terminal shows the exit code and the Terminal button starts a new process.
+- All processes are killed when the app quits.
 
 ## 8. Export from SQLite
 
@@ -173,7 +189,7 @@ You then move the files into the real repo folders and check them with `slipway 
 - `slipway-core`: names, parsing, validation, ordering, line endings, scan (open, merged, invalid features), atomic write, status rewrite keeps the body, git create operations and conflicts, watcher calls back after a file edit and after a new worktree folder.
 - `slipway-cli`: runs `env!("CARGO_BIN_EXE_slipway")`; `check` exit codes and output, `status`, `hook` (exit 2 with errors for a bad backlog file, exit 0 for a file outside `backlog/`).
 - `src-tauri`: no own tests; the commands are thin.
-- `tests/ui/`: `node:test` over WebDriver (`tauri-driver`, port 4444) with `fetch`, no dependencies: folder picker screen (repos folder set through the config file), board, archive tab, error icons, create forms. Linux only: macOS has no WebDriver for WKWebView.
+- `tests/ui/`: `node:test` over WebDriver (`tauri-driver`, port 4444) with `fetch`, no dependencies: folder picker screen (repos folder set through the config file), board, archive tab, error icons, create forms, terminal (a fake command such as `echo ready; cat`: output shows, typed input echoes, switching to the backlog and back keeps the process and its output, exit shows the code). Linux only: macOS has no WebDriver for WKWebView.
 - Export script: one `node:test` on a small temp DB.
 
 ## 10. Phases
@@ -221,8 +237,14 @@ Each phase is one session and one or more commits on `main`. After each phase, a
 ### Phase 7: live updates and wrap-up
 
 - `slipway-core` watcher (section 6) with tests; the app emits `change`, and the UI reloads on it.
-- Final README and CLAUDE.md pass; delete `PLAN.md`.
 - Done when: an agent's edit in a worktree shows on the open board without a reload.
+
+### Phase 8: terminal
+
+- `portable-pty` in `src-tauri`; `set_terminal_command`, the `terminal_*` commands and `terminal_exit` (section 6); `terminal_command` in `list_projects`.
+- Vendored xterm.js; the command field in the header; the Terminal and Backlog buttons in the feature view (section 7); UI tests for the terminal.
+- Final README and CLAUDE.md pass; delete `PLAN.md`.
+- Done when: `aicode` starts in a feature worktree from the app, a chat with Claude Code works, and it keeps running while the user looks at the backlog.
 
 ## Known limits
 
@@ -231,3 +253,4 @@ Each phase is one session and one or more commits on `main`. After each phase, a
 - UI tests run only on Linux (WebKitGTK). WKWebView (macOS) and WebView2 (Windows) are checked by hand: the folder picker, git lookup from a Finder or Start menu launch, and file watching.
 - macOS asks for folder access the first time the app reads a repos folder under `~/Documents`, `~/Desktop` or `~/Downloads`. A sandboxed build (Mac App Store) cannot read arbitrary folders; distribute unsandboxed.
 - Code signing, notarization, installers and auto-update are out of scope.
+- Terminal: reloading the webview loses the terminal's screen contents; the process keeps running and new output shows after reattaching. Clipboard keys (Cmd+C/V in WKWebView), image paste into Claude Code and ConPTY on Windows are checked by hand.
