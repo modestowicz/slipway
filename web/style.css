@@ -23,7 +23,9 @@
   --shadow: 0 1px 3px rgb(16 24 40 / 0.08), 0 4px 12px rgb(16 24 40 / 0.05);
   --shadow-lg: 0 24px 48px -12px rgb(16 24 40 / 0.25);
   --radius: 10px;
-  --header-h: 60px;
+  --titlebar-h: 36px;
+  --bar-h: 60px;
+  --header-h: calc(var(--titlebar-h) + var(--bar-h));
   font: 14px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -96,18 +98,19 @@ header {
   position: sticky;
   top: 0;
   z-index: 10;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 24px;
-  min-height: var(--header-h);
-  padding: 10px 24px;
   background: color-mix(in srgb, var(--panel) 85%, transparent);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
 }
-/* Room for the macOS traffic lights, drawn over the header (tauri.macos.conf.json). */
-.mac header { padding-left: 90px; }
+/* Title bar strip: the macOS traffic lights are drawn over its left end (tauri.macos.conf.json), other platforms get the app's buttons at its right end. */
+.titlebar { display: flex; justify-content: flex-end; height: var(--titlebar-h); }
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 12px 24px;
+  min-height: var(--bar-h);
+  padding: 10px 24px;
+}
 header h1 {
   display: flex;
   align-items: center;
@@ -117,10 +120,8 @@ header h1 {
   letter-spacing: -0.02em;
 }
 header h1 img { border-radius: 7px; box-shadow: var(--shadow); }
-/* Window buttons flush to the top-right corner, like a native title bar; padding keeps the toolbar clear of them. */
-html:not(.mac) header { padding-right: 162px; }
 .mac .window-controls { display: none; }
-.window-controls { position: absolute; top: 0; right: 0; display: flex; height: var(--header-h); }
+.window-controls { display: flex; }
 .window-controls button {
   width: 46px;
   padding: 0;
@@ -345,7 +346,7 @@ dialog::backdrop { background: rgb(16 24 40 / 0.4); }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 @media (max-width: 760px) {
-  header { padding: 12px 16px; }
+  .bar { flex-wrap: wrap; padding: 12px 16px; }
   .toolbar { margin-left: 0; width: 100%; }
   .project-picker { flex-basis: 100%; margin: 0 0 4px; }
   .project-picker select { flex: 1; min-width: 0; }

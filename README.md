@@ -68,7 +68,7 @@ npm run tauri dev                        # run the app
 npx tauri build                          # release build and installers
 ```
 
-The header is the window's title bar: drag its empty space to move the window, double-click it to maximize. On macOS the native traffic lights sit at its left end; on Windows and Linux the window has no native title bar, and the header has minimize, maximize and close buttons at its right end.
+The header is the window's title bar: drag its empty space to move the window, double-click it to maximize. Its top row is a thin strip for the window buttons: on macOS the native traffic lights sit at its left end; on Windows and Linux the window has no native title bar, and the strip has minimize, maximize and close buttons at its right end. Below it, one line holds the logo, the **Project** and **Terminal** fields and the **New project** and **Repos folder** buttons (it wraps in a narrow window).
 The first start shows a button that opens the native folder picker for the repos folder; the **Repos folder** button in the header changes it later.
 The project screen has two tabs: **Board** (open features in the sidebar, phases in four status columns) and **Archive** (merged features, phases as an ordered list without status). Cards are read-only. **Edit description** under a feature's description rewrites its `meta.md`.
 **New project** in the header and **New feature** in the sidebar open a create form (name, description; the feature form shows the new worktree path). Errors, including git's stderr, show in the form.

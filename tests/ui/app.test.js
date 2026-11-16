@@ -147,6 +147,15 @@ test('with a repos folder, shows the first project and its first feature', async
   assert.deepEqual(await run(`return [...document.querySelectorAll('.features strong')].map(s => s.firstChild.textContent)`), ['broken', 'new-feature']);
 });
 
+test('the main bar is one line below the window buttons', async () => {
+  const [buttonsBottom, tops, centers] = await run(`
+    const rect = el => el.getBoundingClientRect();
+    const items = ['header h1', '#project-select', '#terminal-command', '#new-project', '#repo-dir'].map(s => rect(document.querySelector(s)));
+    return [rect(document.querySelector('.window-controls')).bottom, items.map(r => r.top), items.map(r => r.top + r.height / 2)]`);
+  for (const top of tops) assert.ok(top >= buttonsBottom, `${top} >= ${buttonsBottom}`);
+  for (const center of centers) assert.ok(Math.abs(center - centers[0]) < 4, `centers ${centers}`);
+});
+
 test('an invalid feature shows an error icon with the error', async () => {
   const title = await run(`return document.querySelector('.features li .error-icon')?.title`);
   assert.match(title, /meta\.md/);

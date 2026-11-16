@@ -7,7 +7,7 @@
         "height": 800,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 18, "y": 23 }
+        "trafficLightPosition": { "x": 18, "y": 11 }
       }
     ]
   }
