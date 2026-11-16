@@ -1,18 +1,23 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use notify::{RecommendedWatcher, RecursiveMode};
-use notify_debouncer_mini::{DebounceEventResult, Debouncer, new_debouncer};
+use notify::event::ModifyKind;
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 
 use crate::scan::{list_dirs, worktree_project};
+
+/// Quiet time before a batch of events is reported.
+const DEBOUNCE: Duration = Duration::from_millis(150);
+/// Longest wait for quiet, so steady writes somewhere do not hold back a batch forever.
+const MAX_WAIT: Duration = Duration::from_secs(1);
 
 /// A running watch on a repos folder; it stops when dropped.
 pub struct Watcher {
     /// `None` stops the watch thread.
-    tx: mpsc::Sender<Option<DebounceEventResult>>,
+    tx: mpsc::Sender<Option<notify::Result<Event>>>,
 }
 
 impl Drop for Watcher {
@@ -30,23 +35,54 @@ type Target = (PathBuf, bool);
 pub fn watch(repos: &Path, mut on_change: impl FnMut(&str) + Send + 'static) -> notify::Result<Watcher> {
     let (tx, rx) = mpsc::channel();
     let events = tx.clone();
-    let mut debouncer = new_debouncer(Duration::from_millis(150), move |r| {
+    let mut watcher = notify::recommended_watcher(move |r| {
         let _ = events.send(Some(r));
     })?;
-    debouncer.watcher().watch(repos, RecursiveMode::NonRecursive)?;
-    let repos = repos.to_path_buf();
+    // FSEvents reports real paths, so a repos folder behind a symlink would match no event path.
+    let repos = repos.canonicalize()?;
+    watcher.watch(&repos, RecursiveMode::NonRecursive)?;
     let mut watched = BTreeSet::new();
-    update(&mut debouncer, &repos, &mut watched, &[]);
+    update(&mut watcher, &list_dirs(&repos).unwrap_or_default(), &mut watched, &[]);
 
     thread::spawn(move || {
-        while let Ok(Some(result)) = rx.recv() {
+        loop {
+            let mut paths = Vec::new();
+            let mut lost = false;
+            let mut deadline: Option<(Instant, Instant)> = None; // (end of quiet time, end of max wait)
+            loop {
+                let msg = match deadline {
+                    None => rx.recv().ok(),
+                    Some((quiet, max)) => {
+                        match rx.recv_timeout(quiet.min(max).saturating_duration_since(Instant::now())) {
+                            Err(RecvTimeoutError::Timeout) => break,
+                            r => r.ok(),
+                        }
+                    }
+                };
+                match msg {
+                    None | Some(None) => return,
+                    // Reads are events too (inotify reports opens): skipping them keeps the rescan that
+                    // follows a change from triggering another change.
+                    Some(Some(Ok(e)))
+                        if matches!(e.kind, EventKind::Access(_) | EventKind::Modify(ModifyKind::Metadata(_))) =>
+                    {
+                        continue;
+                    }
+                    Some(Some(Ok(e))) => {
+                        lost |= e.need_rescan();
+                        paths.extend(e.paths);
+                    }
+                    // Events may be lost (for example a queue overflow).
+                    Some(Some(Err(_))) => lost = true,
+                }
+                let now = Instant::now();
+                deadline = Some((now + DEBOUNCE, deadline.map_or(now + MAX_WAIT, |(_, max)| max)));
+            }
             let folders = list_dirs(&repos).unwrap_or_default();
-            let paths: Vec<PathBuf> = match result {
-                Ok(events) => events.into_iter().map(|e| e.path).collect(),
-                // Events may be lost (for example a queue overflow): treat every folder as changed.
-                Err(_) => folders.iter().map(|(_, p)| p.clone()).collect(),
-            };
-            update(&mut debouncer, &repos, &mut watched, &paths);
+            if lost {
+                paths.extend(folders.iter().map(|(_, p)| p.clone()));
+            }
+            update(&mut watcher, &folders, &mut watched, &paths);
             for project in affected(&repos, &folders, &paths) {
                 on_change(&project);
             }
@@ -57,17 +93,16 @@ pub fn watch(repos: &Path, mut on_change: impl FnMut(&str) + Send + 'static) -> 
 
 /// Watches the targets the folders need now, and stops watching the ones they no longer need.
 fn update(
-    debouncer: &mut Debouncer<RecommendedWatcher>,
-    repos: &Path,
+    watcher: &mut RecommendedWatcher,
+    folders: &[(String, PathBuf)],
     watched: &mut BTreeSet<Target>,
     changed: &[PathBuf],
 ) {
     let mut want = BTreeSet::new();
-    for (_, dir) in list_dirs(repos).unwrap_or_default() {
+    for (_, dir) in folders {
         let backlog = dir.join("backlog");
-        want.insert(if backlog.is_dir() { (backlog, true) } else { (dir, false) });
+        want.insert(if backlog.is_dir() { (backlog, true) } else { (dir.clone(), false) });
     }
-    let watcher = debouncer.watcher();
     for target in watched.clone() {
         // A target that changed itself may have been removed and created again: watch it anew.
         if !want.contains(&target) || changed.contains(&target.0) {

@@ -105,7 +105,7 @@ The project screen has two tabs: **Board** (open features in the sidebar, phases
 **New project** in the header and **New feature** in the sidebar open a create form (name, description; the feature form shows the new worktree path). Errors, including git's stderr, show in the form.
 URL hash routes: `#/projects/<name>/features/<name>` and `#/projects/<name>/archive`.
 The board updates live: the app watches the repos folder and emits a `change` event with `{project}` about 150 ms after files settle, and the UI reloads. It also rereads the files when its window gets focus or the page reloads.
-It watches `backlog/` in each folder of the repos folder recursively, a folder without `backlog/` yet non-recursively (to pick up a new one), and the repos folder itself for new folders; never whole worktrees, so `node_modules` or `target` churn is not watched.
+It watches `backlog/` in each folder of the repos folder recursively, a folder without `backlog/` yet non-recursively (to pick up a new one), and the repos folder itself for new folders; never whole worktrees, so `node_modules` or `target` churn is not watched (on macOS FSEvents still delivers it to the app, which drops it).
 
 Creating, the only git writes Slipway makes:
 

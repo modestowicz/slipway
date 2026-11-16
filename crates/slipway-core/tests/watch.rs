@@ -70,3 +70,61 @@ fn stops_when_dropped() {
     r.write("Example/backlog/meta.md", "Changed");
     assert!(rx.recv_timeout(Duration::from_millis(500)).is_err());
 }
+
+#[test]
+fn watches_a_worktree_removed_and_added_again() {
+    let r = Repos::new();
+    r.project("Example", "");
+    r.feature("Example", "a", "A");
+    let (_watcher, rx) = start(&r);
+
+    // Within one debounce window: only the repos folder sees the worktree go and come back.
+    let git = std::fs::read(r.path().join("Example-a/.git")).unwrap();
+    std::fs::remove_dir_all(r.path().join("Example-a")).unwrap();
+    r.write("Example-a/backlog/a/meta.md", "A");
+    std::fs::write(r.path().join("Example-a/.git"), git).unwrap();
+    expect_change(&rx, "Example");
+    r.write("Example-a/backlog/a/10-x.md", "# X\n");
+    expect_change(&rx, "Example");
+}
+
+#[test]
+fn watches_through_a_symlinked_repos_folder() {
+    let r = Repos::new();
+    r.project("Example", "");
+    let link = tempfile::tempdir().unwrap();
+    let repos = link.path().join("repos");
+    std::os::unix::fs::symlink(r.path(), &repos).unwrap();
+    let (tx, rx) = channel();
+    let _watcher = watch(&repos, move |p| tx.send(p.to_string()).unwrap()).unwrap();
+
+    r.write("Example/backlog/meta.md", "Changed");
+    expect_change(&rx, "Example");
+}
+
+#[test]
+fn a_repo_named_like_a_worktree_is_its_own_project() {
+    let r = Repos::new();
+    r.project("Example", "");
+    r.git(&["init", "-q", "-b", "main", "Example-docs"]);
+    let (_watcher, rx) = start(&r);
+
+    r.write("Example-docs/README.md", "");
+    expect_change(&rx, "Example-docs");
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn reading_files_is_not_a_change() {
+    let r = Repos::new();
+    r.project("Example", "");
+    r.feature("Example", "a", "A");
+    r.write("Example-a/backlog/a/10-x.md", "# X\n");
+    r.git(&["init", "-q", "-b", "main", "Plain"]);
+    let (_watcher, rx) = start(&r);
+
+    // The app rescans after each change; that must not be reported as another change.
+    slipway_core::scan(r.path()).unwrap();
+    std::fs::read_to_string(r.path().join("Plain/.git/HEAD")).unwrap();
+    assert!(rx.recv_timeout(Duration::from_millis(500)).is_err());
+}
