@@ -165,8 +165,9 @@ fn shell_command(command: &str) -> CommandBuilder {
     }
     let shell = std::env::var_os("SHELL").filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
     let mut cmd = CommandBuilder::new(shell);
-    // A login shell, so the user's login PATH applies when the app starts from Finder or the Dock.
-    cmd.args(["-l", "-c", command]);
+    // A login and interactive shell, so the user's login PATH applies when the app starts from Finder or
+    // the Dock, and so do commands, aliases and PATH set in `.zshrc` or `.bashrc`.
+    cmd.args(["-l", "-i", "-c", command]);
     cmd
 }
 
@@ -260,6 +261,15 @@ fn get_feature(app: AppHandle, project: String, feature: String) -> Result<Featu
 }
 
 #[tauri::command(async)]
+fn set_feature_description(app: AppHandle, project: String, feature: String, description: String) -> Result<(), String> {
+    if description.trim().is_empty() {
+        return Err("a feature needs a description".to_string());
+    }
+    let path = get_feature(app, project, feature.clone())?.path;
+    write_atomic(&path.join("backlog").join(&feature).join("meta.md"), description.as_bytes()).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
 fn get_archive(app: AppHandle, project: String) -> Result<Value, String> {
     let mut archive = serde_json::to_value(self::project(&app, &project)?.archive).unwrap();
     // Merged features are done as a whole: their phase statuses are not shown.
@@ -314,6 +324,7 @@ fn main() {
             list_features,
             create_feature,
             get_feature,
+            set_feature_description,
             get_archive
         ])
         .build(tauri::generate_context!())

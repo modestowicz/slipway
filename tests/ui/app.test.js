@@ -232,6 +232,16 @@ test('the feature form shows the worktree path and creates a worktree on the boa
   assert.equal(git('-C', 'Created-first', 'branch', '--show-current').trim(), 'first');
 });
 
+test('Edit description rewrites the feature meta.md', async () => {
+  await run(`document.getElementById('edit-description').click()`);
+  await until(`return document.getElementById('create').open`);
+  assert.equal(await run(`return document.querySelector('#create textarea').value`), 'First plan');
+  await run(`const f = document.querySelector('#create form'); f.description.value = 'Second plan'; f.querySelector('button[type=submit]').click()`);
+  await until(`return document.querySelector('.feature-head p').textContent === 'Second plan'`);
+  assert.equal(await run(`return document.getElementById('create').open`), false);
+  assert.equal(readFileSync(join(repos, 'Created-first/backlog/first/meta.md'), 'utf8'), 'Second plan');
+});
+
 // Types into the focused element with real key events. Each item is a key string, or an array of keys held together.
 const type = (...keys) => wd('POST', `/session/${session}/actions`, { actions: [{ type: 'key', id: 'keyboard', actions:
   keys.flatMap(k => (Array.isArray(k) ? [...k.map(value => ({ type: 'keyDown', value })), ...k.toReversed().map(value => ({ type: 'keyUp', value }))]

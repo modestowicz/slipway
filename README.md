@@ -101,7 +101,7 @@ npx tauri build                          # release build and installers
 ```
 
 The first start shows a button that opens the native folder picker for the repos folder; the **Repos folder** button in the header changes it later.
-The project screen has two tabs: **Board** (open features in the sidebar, phases in four status columns) and **Archive** (merged features, phases as an ordered list without status). Cards are read-only.
+The project screen has two tabs: **Board** (open features in the sidebar, phases in four status columns) and **Archive** (merged features, phases as an ordered list without status). Cards are read-only. **Edit description** under a feature's description rewrites its `meta.md`.
 **New project** in the header and **New feature** in the sidebar open a create form (name, description; the feature form shows the new worktree path). Errors, including git's stderr, show in the form.
 URL hash routes: `#/projects/<name>/features/<name>` and `#/projects/<name>/archive`.
 The board updates live: the app watches the repos folder and emits a `change` event with `{project}` about 150 ms after files settle, and the UI reloads. It also rereads the files when its window gets focus or the page reloads.
@@ -111,7 +111,7 @@ It watches `backlog/` in each folder of the repos folder recursively, a folder w
 
 Each project can have a terminal command, for example `aicode`, set in the **Terminal** field in the header (empty removes it). In a feature view, the **Terminal** button replaces the board with a terminal (xterm.js) running that command; **Backlog** switches back. The buttons show only when the project has a command.
 
-- The process runs in a PTY in the feature worktree with `TERM=xterm-256color`: on macOS and Linux as `$SHELL -l -c '<command>'` (falling back to `/bin/sh`), so your login `PATH` applies; on Windows as `cmd /c <command>` through ConPTY. The command is your own config, so unlike git it runs through a shell on purpose.
+- The process runs in a PTY in the feature worktree with `TERM=xterm-256color`: on macOS and Linux as `$SHELL -l -i -c '<command>'` (falling back to `/bin/sh`), so your login `PATH` and `.zshrc`/`.bashrc` (aliases, functions, `PATH`) apply; on Windows as `cmd /c <command>` through ConPTY. The command is your own config, so unlike git it runs through a shell on purpose.
 - One process per feature. It keeps running while you look at the backlog or another feature, and the terminal keeps its screen.
 - When it exits, the terminal shows the exit code. It stays ended until you click **Terminal**, which starts a new process.
 - All processes are killed when the app quits.
@@ -140,6 +140,7 @@ Commands, callable from the devtools console with `window.__TAURI__.core.invoke(
 | `list_features` | `project` | open features `[{name, description, path, error?}]` |
 | `create_feature` | `project, name, description` | path of the new worktree; error if the folder or branch exists or the description is empty |
 | `get_feature` | `project, feature` | open feature with `phases: [{file, name, description, status, updated_at, error?}]` in order |
+| `set_feature_description` | `project, feature, description` | rewrites the open feature's `meta.md`; error if the description is empty |
 | `get_archive` | `project` | merged features with `phases` in order, without `status` |
 
 Events: `change` with `{project}` after a change on disk, and `terminal_exit` with `{project, feature, id, code}` when a terminal process exits.

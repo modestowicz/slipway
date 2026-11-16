@@ -214,6 +214,41 @@ function openCreate(kind) {
   dialog.showModal();
 }
 
+function openEditDescription() {
+  const { project, feature } = state;
+  const description = h('textarea', { name: 'description', rows: 10, required: true, value: feature.description });
+  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const submit = h('button', { type: 'submit', class: 'primary' }, 'Save');
+  const dialog = $('create');
+
+  async function save(e) {
+    e.preventDefault();
+    error.hidden = true;
+    submit.disabled = true;
+    try {
+      await api.setFeatureDescription(project.name, feature.name, description.value);
+      if (form.isConnected) dialog.close();
+      load();
+    } catch (err) {
+      if (!form.isConnected) return showError(message(err));
+      error.textContent = message(err);
+      error.hidden = false;
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  const form = h('form', { class: 'create edit', onsubmit: save },
+    h('h2', {}, `Edit ${feature.name}`),
+    h('label', {}, h('span', {}, 'Description and plan'), description),
+    error,
+    h('div', { class: 'actions' },
+      h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'),
+      submit));
+  dialog.replaceChildren(form);
+  dialog.showModal();
+}
+
 // --- Render ---
 
 let projectOptionsKey = '';
@@ -302,7 +337,8 @@ function renderBoard() {
         h('button', { type: 'button', id: 'show-backlog', class: terminal ? '' : 'selected', onclick: () => showTerminal(false) }, 'Backlog'),
         h('button', { type: 'button', id: 'show-terminal', class: terminal ? 'selected' : '', onclick: () => showTerminal(true) }, 'Terminal'))),
     h('code', {}, feature.path),
-    !terminal && feature.description && h('p', {}, feature.description));
+    !terminal && feature.description && h('p', {}, feature.description),
+    !terminal && h('button', { type: 'button', id: 'edit-description', onclick: openEditDescription }, 'Edit description'));
   if (terminal) {
     const t = terminalFor(project.name, feature.name);
     queueMicrotask(() => attachTerminal(project.name, feature.name));

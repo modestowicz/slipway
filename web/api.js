@@ -12,6 +12,7 @@ export const createProject = (name, description) => invoke('create_project', { n
 export const listFeatures = project => invoke('list_features', { project });
 export const createFeature = (project, name, description) => invoke('create_feature', { project, name, description });
 export const getFeature = (project, feature) => invoke('get_feature', { project, feature });
+export const setFeatureDescription = (project, feature, description) => invoke('set_feature_description', { project, feature, description });
 export const getArchive = project => invoke('get_archive', { project });
 
 export const setTerminalCommand = (project, command) => invoke('set_terminal_command', { project, command });
