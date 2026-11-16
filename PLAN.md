@@ -90,7 +90,6 @@ crates/slipway-core/       # names, parse, validate, scan, atomic write, status 
 crates/slipway-cli/        # `slipway` binary
 src-tauri/                 # Tauri v2 app: commands, events, config, dialog plugin
 web/                       # vanilla JS UI, no build step
-scripts/export-db.js       # one-off Node export from SQLite
 ```
 
 - `slipway-core` depends only on `serde` and `notify` (with `notify-debouncer-mini`); `tempfile` as a dev-dependency.
@@ -190,7 +189,6 @@ You then move the files into the real repo folders and check them with `slipway 
 - `slipway-cli`: runs `env!("CARGO_BIN_EXE_slipway")`; `check` exit codes and output, `status`, `hook` (exit 2 with errors for a bad backlog file, exit 0 for a file outside `backlog/`).
 - `src-tauri`: no own tests; the commands are thin.
 - `tests/ui/`: `node:test` over WebDriver (`tauri-driver`, port 4444) with `fetch`, no dependencies: folder picker screen (repos folder set through the config file), board, archive tab, error icons, create forms, terminal (a fake command such as `echo ready; cat`: output shows, typed input echoes, switching to the backlog and back keeps the process and its output, exit shows the code). Linux only: macOS has no WebDriver for WKWebView.
-- Export script: one `node:test` on a small temp DB.
 
 ## 10. Phases
 
@@ -213,6 +211,7 @@ Each phase is one session and one or more commits on `main`. After each phase, a
 
 - `scripts/export-db.js` (section 8); `export/` in `.gitignore`; one test.
 - Done when: the real `data/slipway.db` exports and `slipway check` passes on the output. Move the files into real repos before phase 5, because the Tauri app does not read the DB.
+- Done: the data was exported and moved, and the script was removed after its one run.
 
 ### Phase 4: Tauri shell and commands
 

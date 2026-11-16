@@ -183,21 +183,6 @@ Snippet for a project's CLAUDE.md:
 - Set a phase to `done` in the same commit as the code that completes it.
 ```
 
-## Export to markdown backlogs
-
-`scripts/export-db.js` is a one-off export of the SQLite DB for the move to markdown backlogs (`PLAN.md`):
-
-```sh
-node --disable-warning=ExperimentalWarning scripts/export-db.js [db] [out]   # default data/slipway.db and export/
-```
-
-- It writes `<out>/<Project>/backlog/meta.md` (empty) and `<out>/<Project>-<feature>/backlog/<feature>/meta.md` (the feature description), laid out like a repos folder. It creates no git repos.
-- Phases become `<10 * rank>-<slug>.md`, ranked by `(position, id)`, with `status:` frontmatter, a `# Name` heading and the description.
-- A name that is not a valid folder and branch name is slugged (lowercase, other characters become `-`) and reported on stdout; a clash gets `-2`, `-3`. `path` and `metadata` are dropped.
-- It refuses to run if `out` exists. `export/` is in `.gitignore`.
-
-Move the files into the real repo folders, then run `slipway check` on each `backlog/`.
-
 ## Project layout
 
 ```
@@ -208,8 +193,6 @@ web/api.js            # the only module that calls fetch; builds relative /api U
 web/shared/rules.js   # statuses and field validation, shared by server and UI
 web/style.css
 tests/api.test.js     # API tests: server on a free port with a temp DB
-tests/export-db.test.js  # export script on a small temp DB
-scripts/export-db.js  # one-off export of the DB to markdown backlogs
 tests/ui/             # UI tests over CDP
 Cargo.toml            # Rust workspace for the coming Tauri app (see PLAN.md)
 crates/slipway-core/  # markdown backlogs: names, phase parsing, validation, scan, check, atomic write, status rewrite
