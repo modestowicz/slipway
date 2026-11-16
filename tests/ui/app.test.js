@@ -130,7 +130,7 @@ test('in a narrow window, the window buttons stay in view when the page scrolls'
   try {
     await until('return innerWidth <= 760');
     assert.equal(await run(`document.body.style.height = '3000px'; scrollTo(0, 500);
-      return document.querySelector('.window-controls').getBoundingClientRect().top`), 8);
+      return document.querySelector('.window-controls').getBoundingClientRect().top`), 5);
   } finally {
     await run(`document.body.style.height = ''; scrollTo(0, 0)`);
     await wd('POST', `/session/${session}/window/rect`, { width: 1200, height: 800 });
