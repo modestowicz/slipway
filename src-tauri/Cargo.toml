@@ -10,6 +10,7 @@ tauri-build = { version = "2", features = [] }
 slipway-core = { path = "../crates/slipway-core" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-window-state = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 portable-pty = "0.9"

@@ -93,6 +93,10 @@ const board = () => run(`return Object.fromEntries([...document.querySelectorAll
 
 before(async () => {
   // The app inherits the driver's environment, so its config dir is the temp one.
+  // Saved window state, restored at launch by the window-state plugin.
+  mkdirSync(join(configHome, 'com.modestowicz.slipway'), { recursive: true });
+  writeFileSync(join(configHome, 'com.modestowicz.slipway/.window-state.json'),
+    JSON.stringify({ main: { width: 1100, height: 700, x: 40, y: 30, prev_x: 40, prev_y: 30, maximized: false, visible: true, decorated: false, fullscreen: false } }));
   driver = spawn('tauri-driver', ['--port', '4444'], { env: { ...env, XDG_CONFIG_HOME: configHome }, stdio: 'ignore' });
   for (let i = 0; ; i++) {
     try {
@@ -109,6 +113,12 @@ before(async () => {
 after(async () => {
   if (session) await wd('DELETE', `/session/${session}`).catch(() => {});
   driver?.kill();
+});
+
+test('the window opens at its saved size and position', async () => {
+  const { x, y, width, height } = await wd('GET', `/session/${session}/window/rect`);
+  assert.deepEqual({ x, y, width, height }, { x: 40, y: 30, width: 1100, height: 700 });
+  await wd('POST', `/session/${session}/window/rect`, { width: 1200, height: 800 });
 });
 
 test('without a repos folder, shows the folder picker screen', async () => {

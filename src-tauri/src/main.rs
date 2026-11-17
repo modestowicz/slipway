@@ -315,6 +315,7 @@ fn create_feature(app: AppHandle, project: String, name: String, description: St
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(Watching::default())
         .manage(Terminals::default())
         .invoke_handler(tauri::generate_handler![
