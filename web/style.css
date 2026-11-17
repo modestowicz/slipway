@@ -25,7 +25,7 @@
   --radius: 10px;
   --titlebar-h: 38px;
   --bar-h: 60px;
-  --header-h: calc(var(--titlebar-h) + var(--bar-h));
+  --header-h: calc(var(--titlebar-h) + var(--bar-h) + 1px); /* + the header's bottom border */
   font: 14px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -58,7 +58,7 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); }
+body { display: flex; flex-direction: column; min-height: 100vh; margin: 0; background: var(--bg); color: var(--text); }
 h1, h2, h3, p { margin: 0; }
 code, .mono { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 12.5px; }
 
@@ -166,7 +166,8 @@ header h1 img { border-radius: 7px; box-shadow: var(--shadow); }
 
 /* --- Layout --- */
 
-.layout { display: flex; min-height: calc(100vh - var(--header-h)); }
+/* Fills the window below the header at any header height (it wraps on narrow windows and long project names). */
+.layout { display: flex; flex: 1; }
 
 aside {
   width: 280px;
@@ -396,7 +397,7 @@ dialog::backdrop { background: rgb(16 24 40 / 0.4); }
   .toolbar { margin-left: 0; width: 100%; }
   .project-picker { flex-basis: 100%; margin: 0 0 4px; }
   .project-picker select { flex: 1; min-width: 0; }
-  .layout { flex-direction: column; min-height: 0; }
+  .layout { flex-direction: column; }
   aside { width: auto; padding: 16px; border-right: none; border-bottom: 1px solid var(--border); }
   main { padding: 20px 16px 32px; }
   .board { grid-template-columns: 1fr; gap: 16px; }
