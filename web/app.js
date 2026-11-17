@@ -265,6 +265,56 @@ function openEditDescription() {
   dialog.showModal();
 }
 
+// The CLAUDE.md block for new features; optionally written to every open feature of every project.
+async function openInstructions() {
+  let text;
+  try {
+    text = await api.getInstructions();
+  } catch (err) {
+    return showError(`Could not read the instructions: ${message(err)}`);
+  }
+  const instructions = h('textarea', { name: 'instructions', rows: 20, required: true, spellcheck: false, value: text });
+  const apply = h('input', { type: 'checkbox', name: 'apply' });
+  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const submit = h('button', { type: 'submit', class: 'primary' }, 'Save');
+  const dialog = $('create');
+
+  async function save(e) {
+    e.preventDefault();
+    error.hidden = true;
+    submit.disabled = true;
+    try {
+      const { errors } = await api.setInstructions(instructions.value, apply.checked);
+      if (!errors.length) {
+        if (form.isConnected) dialog.close();
+        return;
+      }
+      // The text is saved and the other features are updated: only the failed ones are left to report.
+      const failed = `Saved, but these features were not updated:\n${errors.join('\n')}`;
+      if (!form.isConnected) return showError(failed);
+      error.textContent = failed;
+      error.hidden = false;
+    } catch (err) {
+      if (!form.isConnected) return showError(message(err));
+      error.textContent = message(err);
+      error.hidden = false;
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  const form = h('form', { class: 'create instructions', onsubmit: save },
+    h('h2', {}, 'Claude Code instructions'),
+    h('label', {}, h('span', {}, 'Added to CLAUDE.md in new features'), instructions),
+    h('label', { class: 'check' }, apply, h('span', {}, 'Also replace them in all open features of all projects')),
+    error,
+    h('div', { class: 'actions' },
+      h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'),
+      submit));
+  dialog.replaceChildren(form);
+  dialog.showModal();
+}
+
 // --- Render ---
 
 let projectOptionsKey = '';
@@ -297,6 +347,7 @@ function renderHeader() {
   select.disabled = !state.project;
   $('repo-dir').hidden = !state.repoDir;
   $('new-project').hidden = !state.repoDir;
+  $('instructions').hidden = !state.repoDir;
   $('repo-dir').title = state.repoDir ?? '';
   const command = $('terminal-command');
   command.parentElement.hidden = !state.project;
@@ -471,6 +522,7 @@ function renderArchive() {
 $('project-select').addEventListener('change', e => go(projectHash(e.target.value)));
 $('repo-dir').addEventListener('click', pickRepoDir);
 $('new-project').addEventListener('click', () => openCreate('project'));
+$('instructions').addEventListener('click', openInstructions);
 $('terminal-command').addEventListener('change', saveTerminalCommand);
 $('window-minimize').addEventListener('click', api.minimizeWindow);
 $('window-maximize').addEventListener('click', api.toggleMaximizeWindow);

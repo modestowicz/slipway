@@ -60,8 +60,8 @@ pub fn create_project(repos: &Path, name: &str, description: &str) -> Result<Pat
     Ok(root)
 }
 
-/// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md`. Git refuses an existing branch.
-pub fn create_feature(repos: &Path, project: &str, name: &str, description: &str) -> Result<PathBuf, String> {
+/// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md`, and the `instructions` in `CLAUDE.md`. Git refuses an existing branch.
+pub fn create_feature(repos: &Path, project: &str, name: &str, description: &str, instructions: &str) -> Result<PathBuf, String> {
     if !valid_name(project) {
         return Err(format!("invalid project name: {project}"));
     }
@@ -88,7 +88,7 @@ pub fn create_feature(repos: &Path, project: &str, name: &str, description: &str
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     write_atomic(&dir.join("meta.md"), description.as_bytes()).map_err(|e| e.to_string())?;
     // The feature exists by now, so a failure here must not report it as not created. The next description save retries.
-    if let Err(e) = add_instructions(&worktree) {
+    if let Err(e) = add_instructions(&worktree, instructions) {
         eprintln!("adding instructions: {e}");
     }
     Ok(worktree)

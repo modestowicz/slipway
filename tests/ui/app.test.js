@@ -385,6 +385,24 @@ test('Edit description rewrites the feature meta.md', async () => {
   assert.equal(readFileSync(join(repos, 'Created-first/backlog/first/meta.md'), 'utf8'), 'Second plan');
 });
 
+test('Instructions saves the CLAUDE.md block and replaces it in all open features', async () => {
+  await run(`document.getElementById('instructions').click()`);
+  await until(`return document.getElementById('create').open`);
+  assert.match(await run(`return document.querySelector('#create textarea').value`), /^## Backlog\n/);
+  await run(`const f = document.querySelector('#create form');
+    f.instructions.value = '## Custom\\n';
+    f.apply.checked = true;
+    f.querySelector('button[type=submit]').click()`);
+  await until(`return !document.getElementById('create').open`);
+  const block = '<!-- slipway -->\n## Custom\n<!-- /slipway -->\n';
+  for (const worktree of ['Created-first', 'Example-new-feature', 'Example-broken']) {
+    assert.equal(readFileSync(join(repos, worktree, 'CLAUDE.md'), 'utf8'), block, worktree);
+  }
+  assert.equal(existsSync(join(repos, 'Example/CLAUDE.md')), false);
+  const config = JSON.parse(readFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), 'utf8'));
+  assert.equal(config.instructions, '## Custom\n');
+});
+
 // Types into the focused element with real key events. Each item is a key string, or an array of keys held together.
 const type = (...keys) => wd('POST', `/session/${session}/actions`, { actions: [{ type: 'key', id: 'keyboard', actions:
   keys.flatMap(k => (Array.isArray(k) ? [...k.map(value => ({ type: 'keyDown', value })), ...k.toReversed().map(value => ({ type: 'keyUp', value }))]

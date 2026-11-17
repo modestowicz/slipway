@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Writes a temp file in the same folder, then renames it over `path`, so readers never see a partial file.
 pub fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
@@ -15,12 +15,14 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
     result
 }
 
-/// Marks the Slipway block in `CLAUDE.md`, so it is added once.
+/// Marks the start of the Slipway block in `CLAUDE.md`, so it is added once.
 const MARKER: &str = "<!-- slipway -->";
+/// Marks its end, so a replacement keeps what follows. Blocks added before it existed run to the end of the file.
+const END_MARKER: &str = "<!-- /slipway -->";
 
-/// Backlog instructions for Claude Code. Not feature-specific, so features merging into main add the same block.
-const INSTRUCTIONS: &str = "<!-- slipway -->
-## Backlog
+/// Default backlog instructions for Claude Code, without the markers. Not feature-specific, so features merging
+/// into main add the same block.
+pub const DEFAULT_INSTRUCTIONS: &str = "## Backlog
 
 - This worktree's feature is the folder in `backlog/` named after the current git branch. Its `meta.md` is the feature's description and plan; its other `.md` files are the phases. Edit them directly.
 - Phase file name: `<number>-<slug>.md`, for example `10-schema.md`, `20-backend.md`. Numbers set the order and must be unique.
@@ -67,15 +69,40 @@ To block a phase (a problem you cannot fix, user input needed, or the usage limi
 When all phases are `done`, check all changes in this worktree against `main` (`git diff main...HEAD`) for packages or code that could do harm when run on the host machine, outside a container: new dependencies, install or build scripts, network access, file access outside the project. Add each finding to `meta.md` as a line starting with `WARNING:`.
 ";
 
-/// Appends the backlog instructions to `CLAUDE.md` in `worktree`, creating it if missing. Does nothing if they are there.
-/// Appends in place, not with `write_atomic`: a symlinked `CLAUDE.md` stays a link, and an edit made meanwhile is kept.
-pub fn add_instructions(worktree: &Path) -> Result<(), String> {
+/// Instructions the app can write as a block: not empty, and without the markers, which would split the block.
+pub fn check_instructions(text: &str) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Err("the instructions are empty".to_string());
+    }
+    if text.contains(MARKER) || text.contains(END_MARKER) {
+        return Err(format!("the instructions must not contain {MARKER} or {END_MARKER}"));
+    }
+    Ok(())
+}
+
+fn block(text: &str) -> String {
+    format!("{MARKER}\n{}\n{END_MARKER}\n", text.trim_end())
+}
+
+/// The first `marker` at the start of a line, so a mention of it in prose or a code span does not count.
+fn find(haystack: &[u8], marker: &str) -> Option<usize> {
+    haystack.windows(marker.len()).enumerate().position(|(i, w)| w == marker.as_bytes() && (i == 0 || haystack[i - 1] == b'\n'))
+}
+
+fn read_claude_md(worktree: &Path) -> Result<(PathBuf, Vec<u8>), String> {
     let path = worktree.join("CLAUDE.md");
-    let content = match fs::read(&path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
-        r => r.map_err(|e| format!("{}: {e}", path.display()))?,
-    };
-    if content.windows(MARKER.len()).any(|w| w == MARKER.as_bytes()) {
+    match fs::read(&path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok((path, Vec::new())),
+        r => r.map(|c| (path.clone(), c)).map_err(|e| format!("{}: {e}", path.display())),
+    }
+}
+
+/// Appends the backlog instructions `text` to `CLAUDE.md` in `worktree`, creating it if missing. Does nothing if a
+/// block is there. Appends in place, not with `write_atomic`: a symlinked `CLAUDE.md` stays a link, and an edit
+/// made meanwhile is kept.
+pub fn add_instructions(worktree: &Path, text: &str) -> Result<(), String> {
+    let (path, content) = read_claude_md(worktree)?;
+    if find(&content, MARKER).is_some() {
         return Ok(());
     }
     // One blank line before the block, whatever the file's line endings.
@@ -89,6 +116,27 @@ pub fn add_instructions(worktree: &Path) -> Result<(), String> {
         .create(true)
         .append(true)
         .open(&path)
-        .and_then(|mut f| f.write_all(format!("{sep}{INSTRUCTIONS}").as_bytes()))
+        .and_then(|mut f| f.write_all(format!("{sep}{}", block(text)).as_bytes()))
         .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Replaces the backlog instructions block in `CLAUDE.md` in `worktree` with `text`, or adds it if missing.
+/// The block runs to its end marker, or to the end of the file for a block added before end markers existed.
+pub fn replace_instructions(worktree: &Path, text: &str) -> Result<(), String> {
+    let (path, content) = read_claude_md(worktree)?;
+    let Some(start) = find(&content, MARKER) else { return add_instructions(worktree, text) };
+    let end = match find(&content[start..], END_MARKER) {
+        None => content.len(),
+        Some(i) => {
+            let e = start + i + END_MARKER.len();
+            e + [&b"\r\n"[..], b"\n"].iter().find(|nl| content[e..].starts_with(nl)).map_or(0, |nl| nl.len())
+        }
+    };
+    let new = [&content[..start], block(text).as_bytes(), &content[end..]].concat();
+    if new == content {
+        return Ok(());
+    }
+    // Written to the link's target, so a symlinked `CLAUDE.md` stays a link.
+    let target = fs::canonicalize(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    write_atomic(&target, &new).map_err(|e| format!("{}: {e}", path.display()))
 }

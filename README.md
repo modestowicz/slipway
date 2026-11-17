@@ -56,7 +56,9 @@ Invalid files are shown, never hidden: a small error icon next to the title, wit
 
 ## Claude Code instructions
 
-Creating a feature, and saving its description, adds a `## Backlog` block to `CLAUDE.md` in the feature worktree (the file is created if missing). The block starts with `<!-- slipway -->`, so it is added only once; delete the whole block to have it added again. It tells the agent where its backlog files are and their format, how to write a plan into them, and how to implement it: phase by phase, each with a documented result, a review table and its own commit, blocking a phase on an unfixable problem, needed user input or more than 25% of the 5-hour usage window, and adding a `WARNING:` to `meta.md` for changes that could harm the host machine. It is not feature-specific: it is committed with the feature, and features created from `main` after the merge already have it. The agent edits the backlog files directly, and the app shows invalid files with an error icon.
+Creating a feature, and saving its description, adds a block of instructions to `CLAUDE.md` in the feature worktree (the file is created if missing). The block runs from `<!-- slipway -->` to `<!-- /slipway -->`, each at the start of a line (a mention elsewhere does not count), and is added only once; delete the whole block to have it added again. A block added before the end marker existed runs to the end of the file. The default block (`## Backlog`) tells the agent where its backlog files are and their format, how to write a plan into them, and how to implement it: phase by phase, each with a documented result, a review table and its own commit, blocking a phase on an unfixable problem, needed user input or more than 25% of the 5-hour usage window, and adding a `WARNING:` to `meta.md` for changes that could harm the host machine. It is not feature-specific: it is committed with the feature, and features created from `main` after the merge already have it. The agent edits the backlog files directly, and the app shows invalid files with an error icon.
+
+**Instructions** in the header edits the block's text (without the markers) for new features. With **Also replace them in all open features of all projects** checked, saving also replaces the block in `CLAUDE.md` of every open feature in the repos folder, or adds it where missing; merged features and the projects' main checkouts are left alone, and the changes are left uncommitted. Through a symlinked `CLAUDE.md`, the link's target is rewritten. The text must not be empty or contain the markers. Text equal to the default is not stored, so a newer default applies to it.
 
 ## Desktop app
 
@@ -68,7 +70,7 @@ npm run tauri dev                        # run the app
 npx tauri build                          # release build and installers
 ```
 
-The header is the window's title bar: drag its empty space to move the window, double-click it to maximize. Its top row is a thin strip for the window buttons: on macOS the native traffic lights sit at its left end; on Windows and Linux the window has no native title bar, and the strip has the logo at its left end and minimize, maximize and close buttons at its right end. Below it, one line holds the logo (macOS only), the **Project** and **Terminal** fields and the **New project** and **Repos folder** buttons (it wraps in a narrow window).
+The header is the window's title bar: drag its empty space to move the window, double-click it to maximize. Its top row is a thin strip for the window buttons: on macOS the native traffic lights sit at its left end; on Windows and Linux the window has no native title bar, and the strip has the logo at its left end and minimize, maximize and close buttons at its right end. Below it, one line holds the logo (macOS only), the **Project** and **Terminal** fields and the **New project**, **Instructions** and **Repos folder** buttons (it wraps in a narrow window).
 The window reopens at its last size, position and maximized state (saved in `.window-state.json` in the app config folder; on Wayland not the position).
 The first start shows a button that opens the native folder picker for the repos folder; the **Repos folder** button in the header changes it later.
 The project screen has two tabs: **Board** (open features in the sidebar, phases in four status columns) and **Archive** (merged features, phases as an ordered list without status). Descriptions (feature, phase, archive) render as markdown, with single newlines kept as line breaks; raw HTML and images in them show as text, and links do not open (the URL shows on hover). Cards and archive phases are read-only and show the first 3 lines of the phase description. Clicking a card opens its details in a panel that grows out of the card's column to the board's width, pushing the columns on its left out to the left and those on its right out to the right: name, status, file, last change, error and the whole description; the chevron button at its top left shrinks it back into its column and brings the columns back. **Edit description** under a feature's description rewrites its `meta.md`.
@@ -89,11 +91,11 @@ Each project can have a terminal command, for example `aicode`, set in the **Ter
 Creating, the only git writes Slipway makes:
 
 - Project: `git init -b main <repos>/<Project>`, write `backlog/meta.md`, `git commit --allow-empty -m "Initialize <Project>"`. The commit is empty; backlog files go in with the code. If a step fails, the new folder is removed.
-- Feature: `git -C <repos>/<Project> worktree add -b <feature> <repos>/<Project>-<feature> main`, write `backlog/<feature>/meta.md`. Refused if the folder or branch exists, or the feature is already merged.
+- Feature: `git -C <repos>/<Project> worktree add -b <feature> <repos>/<Project>-<feature> main`, write `backlog/<feature>/meta.md` and the instructions in `CLAUDE.md`. Refused if the folder or branch exists, or the feature is already merged.
 - Git runs as the `git` binary without a shell, so your git config applies (an empty `user.name` makes the project commit fail). It is looked up in `PATH`, then `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, since an app started from Finder or the Dock does not get the shell's `PATH`.
 - The app never deletes projects or features; remove them with git.
 
-The repos folder and the terminal commands are stored in `<app_config_dir>/config.json` as `{"repo_dir": "...", "terminal_commands": {"<Project>": "aicode"}}` (on Linux `~/.config/com.modestowicz.slipway/`). The terminal command is per machine, so it is not in `meta.md`. The file is read on every command, so a hand edit applies at once, and the watcher moves to the new folder.
+The repos folder, the terminal commands and edited instructions are stored in `<app_config_dir>/config.json` as `{"repo_dir": "...", "terminal_commands": {"<Project>": "aicode"}, "instructions": "..."}` (on Linux `~/.config/com.modestowicz.slipway/`). The terminal command is per machine, so it is not in `meta.md`. The file is read on every command, so a hand edit applies at once, and the watcher moves to the new folder.
 
 Commands, callable from the devtools console with `window.__TAURI__.core.invoke(name, args)`. Errors reject with a string.
 
@@ -112,6 +114,8 @@ Commands, callable from the devtools console with `window.__TAURI__.core.invoke(
 | `get_feature` | `project, feature` | open feature with `phases: [{file, name, description, status, updated_at, error?}]` in order |
 | `set_feature_description` | `project, feature, description` | rewrites the open feature's `meta.md` and adds the `CLAUDE.md` instructions if missing; error if the description is empty |
 | `get_archive` | `project` | merged features with `phases` in order, without `status` |
+| `get_instructions` | | the `CLAUDE.md` instructions text, without the markers |
+| `set_instructions` | `text, apply` | saves the text for new features; with `apply`, replaces the block in every open feature of every project. `{updated, errors}`: the number of features updated and `"<project>/<feature>: <error>"` for each failure; error if the text is empty or contains a marker |
 
 Events: `change` with `{project}` after a change on disk, and `terminal_exit` with `{project, feature, id, code}` when a terminal process exits.
 

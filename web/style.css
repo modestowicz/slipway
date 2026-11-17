@@ -412,6 +412,9 @@ dialog::backdrop { background: rgb(16 24 40 / 0.4); }
 .create label, .create .field { display: grid; gap: 6px; }
 .create label span, .create .field span { color: var(--muted); font-size: 13px; font-weight: 500; }
 .create textarea { resize: vertical; }
+dialog:has(.instructions) { width: min(860px, calc(100vw - 32px)); }
+.create.instructions textarea { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 12.5px; }
+.create label.check { display: flex; align-items: center; gap: 8px; }
 .create .path { padding: 6px 10px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); overflow-wrap: anywhere; }
 .form-error { color: var(--danger); white-space: pre-wrap; overflow-wrap: anywhere; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }

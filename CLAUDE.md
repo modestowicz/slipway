@@ -58,3 +58,4 @@ Implement every phase with these steps, also one you are asked to implement dire
 To block a phase (a problem you cannot fix, user input needed, or the usage limit): set its status to `blocked`, document the reason in the phase file under `## Blocked`, and stop implementation.
 
 When all phases are `done`, check all changes in this worktree against `main` (`git diff main...HEAD`) for packages or code that could do harm when run on the host machine, outside a container: new dependencies, install or build scripts, network access, file access outside the project. Add each finding to `meta.md` as a line starting with `WARNING:`.
+<!-- /slipway -->
