@@ -224,7 +224,7 @@ main { flex: 1; min-width: 0; padding: 28px 32px 40px; }
   overflow: hidden;
 }
 .feature-head h2 { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; }
-.feature-head code {
+.feature-head > code {
   display: inline-block;
   margin-top: 8px;
   padding: 2px 8px;
@@ -234,8 +234,28 @@ main { flex: 1; min-width: 0; padding: 28px 32px 40px; }
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-.feature-head p { max-width: 900px; margin-top: 12px; font-size: 15px; color: var(--muted); white-space: pre-wrap; }
+.feature-head .markdown { max-width: 900px; margin-top: 12px; font-size: 15px; color: var(--muted); }
 #edit-description { margin-top: 12px; }
+
+/* --- Markdown --- */
+
+.markdown { overflow-wrap: anywhere; }
+.markdown > * { margin: 0; }
+.markdown > * + * { margin-top: 8px; }
+.markdown :is(h1, h2, h3, h4, h5, h6) { margin-bottom: 0; color: var(--text); font-size: 1.05em; font-weight: 600; line-height: 1.3; }
+.markdown h1 { font-size: 1.3em; }
+.markdown h2 { font-size: 1.15em; }
+.markdown :is(ul, ol) { padding-left: 1.5em; }
+.markdown li > :is(ul, ol) { margin: 0; }
+.markdown code { padding: 1px 4px; border-radius: 4px; background: var(--surface); color: var(--text); }
+.markdown pre { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); overflow-x: auto; }
+.markdown pre code { padding: 0; background: none; }
+.markdown blockquote { margin-left: 0; margin-right: 0; padding-left: 12px; border-left: 3px solid var(--border-strong); }
+.markdown table { border-collapse: collapse; }
+.markdown :is(th, td) { padding: 4px 8px; border: 1px solid var(--border); text-align: left; }
+.markdown a { color: var(--accent); text-decoration: underline; }
+.markdown img { max-width: 100%; }
+.markdown hr { border: 0; border-top: 1px solid var(--border); }
 
 /* --- Board --- */
 
@@ -306,7 +326,12 @@ main { flex: 1; min-width: 0; padding: 28px 32px 40px; }
 .card:hover { border-color: var(--border-strong); box-shadow: var(--shadow); }
 .card strong { font-weight: 600; }
 .card .file { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.card p { color: var(--muted); font-size: 13px; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The first lines of the description: cut where it is drawn, so inline code or a link is never split in the text. */
+.card .markdown, .phases .markdown { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.card .markdown { color: var(--muted); font-size: 13px; margin-top: 6px; }
+:is(.card, .phases) .markdown > * + * { margin-top: 0; }
+:is(.card, .phases) .markdown :is(h1, h2, h3, h4, h5, h6) { font-size: 1em; }
+:is(.card, .phases) .markdown pre { padding: 0; border: 0; background: none; }
 .column.done .card strong { color: var(--muted); }
 
 .empty {
@@ -358,7 +383,6 @@ main { flex: 1; min-width: 0; padding: 28px 32px 40px; }
 .detail-meta .status { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 600; }
 .detail-meta .status::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--status); }
 .detail .form-error, .detail .description, .detail .muted { max-width: 900px; margin: 16px 0 0 42px; }
-.detail .description { white-space: pre-wrap; overflow-wrap: anywhere; }
 .detail .muted { color: var(--muted); }
 
 /* --- Archive --- */
@@ -366,10 +390,10 @@ main { flex: 1; min-width: 0; padding: 28px 32px 40px; }
 .archive { display: grid; gap: 10px; max-width: 900px; }
 .archived { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
 .archived summary { display: flex; align-items: center; gap: 10px; padding: 12px 16px; cursor: pointer; }
-.archived .description { padding: 0 16px; color: var(--muted); white-space: pre-wrap; }
+.archived .description { padding: 0 16px; color: var(--muted); }
 .phases { margin: 12px 0 0; padding: 0 16px 14px 40px; }
 .phases li { padding: 4px 0; }
-.phases p { color: var(--muted); font-size: 13px; }
+.phases .markdown { color: var(--muted); font-size: 13px; }
 
 /* --- Create form --- */
 

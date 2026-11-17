@@ -175,7 +175,7 @@ test('board puts phases in their status columns and invalid ones in Blocked', as
   assert.deepEqual(await board(), { todo: ['UI'], inprogress: ['Backend'], blocked: ['Bad'], done: ['Schema'] });
   assert.match(await run(`return document.querySelector('.column.blocked .error-icon').title`), /weird/);
   assert.equal(await run(`return document.querySelectorAll('.column:not(.blocked) .error-icon').length`), 0);
-  assert.equal(await run(`return document.querySelector('.column.inprogress .card p').textContent`), 'Handlers');
+  assert.equal(await run(`return document.querySelector('.column.inprogress .card p').innerHTML`), 'Handlers<br>and more');
   assert.equal(await run(`return document.querySelector('.feature-head p').textContent`), 'New feature plan');
 });
 
@@ -192,7 +192,7 @@ test('a card opens its details in place of the columns, and the chevron closes t
   const [, before] = await columns();
   await run(`document.querySelector('.column.inprogress .card').click()`);
   await until(`return document.querySelector('.board-view.open .detail h3')?.firstChild.textContent === 'Backend'`);
-  assert.equal(await run(`return document.querySelector('.detail .description').textContent`), 'Handlers\nand more');
+  assert.equal(await run(`return document.querySelector('.detail .description').innerHTML`), '<p>Handlers<br>and more</p>');
   assert.equal(await run(`return document.querySelector('.detail .status').textContent`), 'In progress');
   assert.equal(await run(`return document.activeElement.className`), 'back');
   // The panel grew over its own column and pushed the column on its left out left, the ones on its right out right.
@@ -261,6 +261,34 @@ test('an edit in a worktree shows on the open board without a reload', async () 
   await until(`return document.querySelectorAll('.column.inprogress .card').length === 2`);
   assert.deepEqual(await board(), { todo: [], inprogress: ['Backend', 'API'], blocked: ['Bad'], done: ['Schema', 'UI'] });
   assert.equal(await run('return window.notReloaded'), true);
+});
+
+test('descriptions render as markdown with raw HTML as text, and cards show their first 3 lines', async () => {
+  const body = '## Plan\n\n- one `code span`\n- two\n\n<img src=x onerror="window.ran = true">\n\n![pixel](https://example.com/p.png)\n\nMore\n\n[link](javascript:window.ran=true)';
+  write('Example-new-feature/backlog/new-feature/10-schema.md', phase('done', 'Schema', body));
+  await until(`return document.querySelector('.column.done .card h2')`);
+  const [code, height, scrollHeight, lineHeight] = await run(`const m = document.querySelector('.column.done .card .markdown');
+    return [m.querySelector('code').textContent, m.offsetHeight, m.scrollHeight, parseFloat(getComputedStyle(m).lineHeight)]`);
+  assert.equal(code, 'code span');
+  assert.ok(height <= 3 * lineHeight + 1 && scrollHeight > height, `height ${height}, scroll ${scrollHeight}, line ${lineHeight}`);
+  await run(`document.querySelector('.column.done .card').click()`);
+  await until(`return document.querySelector('.board-view.open .detail h3')?.firstChild.textContent === 'Schema'`);
+  assert.deepEqual(await run(`const d = document.querySelector('.detail .description');
+    return [d.querySelector('h2').textContent, d.querySelectorAll('li').length, !!d.querySelector('img'), d.textContent.includes('<img src=x'), window.ran ?? null, d.querySelector('a').title, d.querySelector('a').hasAttribute('href')]`),
+    ['Plan', 2, false, true, null, 'javascript:window.ran=true', false]);
+  const href = await run('return location.href');
+  await run(`document.querySelector('.detail .description a').click()`);
+  assert.equal(await run('return location.href'), href);
+  assert.equal(await run('return window.ran ?? null'), null);
+  await run(`document.querySelector('.back').click()`);
+});
+
+test('a card whose description starts with a code block shows its first 3 lines', async () => {
+  write('Example-new-feature/backlog/new-feature/10-schema.md', phase('done', 'Schema', '```\n1\n2\n3\n4\n5\n6\n```'));
+  await until(`return document.querySelector('.column.done .card pre')`);
+  const [height, lineHeight] = await run(`const m = document.querySelector('.column.done .card .markdown');
+    return [m.offsetHeight, parseFloat(getComputedStyle(m.querySelector('code')).lineHeight)]`);
+  assert.ok(height <= 3 * lineHeight + 1, `height ${height}, line ${lineHeight}`);
 });
 
 test('archive tab lists merged features with phases in order and no status', async () => {

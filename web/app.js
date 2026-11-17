@@ -26,6 +26,16 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 
+// Agent-written markdown must not run script or load anything in a webview that can call the backend:
+// raw HTML and images show as text, links have no href (the URL shows on hover). Single newlines stay line breaks.
+const escape = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const md = new marked.Marked({ breaks: true, renderer: {
+  html: ({ text }) => escape(text),
+  image: ({ text }) => escape(text),
+  link({ href, tokens }) { return `<a title="${escape(href)}">${this.parser.parseInline(tokens)}</a>`; },
+} });
+const markdown = (text, cls = '') => h('div', { class: `markdown ${cls}`.trim(), innerHTML: md.parse(text.trim()).trim() });
+
 // Valid names need no URL encoding: [A-Za-z0-9._-] only.
 const projectHash = name => `#/projects/${name}`;
 const featureHash = (project, feature) => `${projectHash(project)}/features/${feature}`;
@@ -350,7 +360,7 @@ function renderBoard() {
         h('button', { type: 'button', id: 'show-backlog', class: terminal ? '' : 'selected', onclick: () => showTerminal(false) }, 'Backlog'),
         h('button', { type: 'button', id: 'show-terminal', class: terminal ? 'selected' : '', onclick: () => showTerminal(true) }, 'Terminal'))),
     h('code', {}, feature.path),
-    !terminal && feature.description && h('p', {}, feature.description),
+    !terminal && feature.description && markdown(feature.description),
     !terminal && h('button', { type: 'button', id: 'edit-description', onclick: openEditDescription }, 'Edit description'));
   if (terminal) {
     const t = terminalFor(project.name, feature.name);
@@ -418,7 +428,7 @@ function renderPhaseDetail(phase) {
       h('code', {}, phase.file),
       phase.updated_at > 0 && h('small', {}, `Updated ${new Date(phase.updated_at).toLocaleString()}`)),
     phase.error && h('p', { class: 'form-error' }, phase.error),
-    phase.description.trim() ? h('p', { class: 'description' }, phase.description.trim()) : h('p', { class: 'muted' }, 'No description.'));
+    phase.description.trim() ? markdown(phase.description, 'description') : h('p', { class: 'muted' }, 'No description.'));
 }
 
 // An invalid phase goes in Blocked, whatever its status.
@@ -434,8 +444,6 @@ function renderColumn(status, i, at) {
     phases.map(renderCard));
 }
 
-const firstLine = text => text.trim().split('\n')[0];
-
 function renderCard(phase) {
   // Like a native button: Enter on keydown, Space on keyup, so the keyup does not land on the panel's focused chevron.
   return h('article', { class: 'card', tabindex: 0, role: 'button', 'data-file': phase.file,
@@ -444,7 +452,7 @@ function renderCard(phase) {
     onkeyup: e => { if (e.key === ' ') showPhase(phase.file); } },
     h('small', { class: 'file' }, phase.file),
     h('strong', {}, phase.name, errorIcon(phase.error)),
-    phase.description.trim() && h('p', {}, firstLine(phase.description)));
+    phase.description.trim() && markdown(phase.description));
 }
 
 function renderArchive() {
@@ -452,10 +460,10 @@ function renderArchive() {
   if (!archive.length) return [h('div', { class: 'empty' }, h('p', {}, 'No merged features yet.'))];
   return [h('div', { class: 'archive' }, archive.map(f => h('details', { class: 'archived' },
     h('summary', {}, h('strong', {}, f.name, errorIcon(f.error)), h('span', { class: 'count' }, f.phases.length)),
-    f.description && h('p', { class: 'description' }, f.description),
+    f.description && markdown(f.description, 'description'),
     h('ol', { class: 'phases' }, f.phases.map(p => h('li', {},
       h('strong', {}, p.name, errorIcon(p.error)),
-      p.description.trim() && h('p', {}, firstLine(p.description))))))))];
+      p.description.trim() && markdown(p.description)))))))];
 }
 
 // --- Wiring ---
