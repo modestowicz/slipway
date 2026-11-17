@@ -56,7 +56,7 @@ Invalid files are shown, never hidden: a small error icon next to the title, wit
 
 ## Claude Code instructions
 
-Creating a feature, and saving its description, adds a `## Backlog` block to `CLAUDE.md` in the feature worktree (the file is created if missing). The block starts with `<!-- slipway -->`, so it is added only once; delete the whole block to have it added again. It tells the agent where its backlog files are, their format, and to set a phase to `done` in the same commit as its code. It is not feature-specific: it is committed with the feature, and features created from `main` after the merge already have it. The agent edits the backlog files directly, and the app shows invalid files with an error icon.
+Creating a feature, and saving its description, adds a `## Backlog` block to `CLAUDE.md` in the feature worktree (the file is created if missing). The block starts with `<!-- slipway -->`, so it is added only once; delete the whole block to have it added again. It tells the agent where its backlog files are and their format, how to write a plan into them, and how to implement it: phase by phase, each with a documented result, a review table and its own commit, blocking a phase on an unfixable problem, needed user input or more than 25% of the 5-hour usage window, and adding a `WARNING:` to `meta.md` for changes that could harm the host machine. It is not feature-specific: it is committed with the feature, and features created from `main` after the merge already have it. The agent edits the backlog files directly, and the app shows invalid files with an error icon.
 
 ## Desktop app
 
