@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 
@@ -170,6 +170,75 @@ test('board puts phases in their status columns and invalid ones in Blocked', as
   assert.equal(await run(`return document.querySelectorAll('.column:not(.blocked) .error-icon').length`), 0);
   assert.equal(await run(`return document.querySelector('.column.inprogress .card p').textContent`), 'Handlers');
   assert.equal(await run(`return document.querySelector('.feature-head p').textContent`), 'New feature plan');
+});
+
+test('a card opens its details in place of the columns, and the chevron closes them', async () => {
+  // Column left and right edges relative to the view, once the animation is over.
+  const columns = async () => {
+    await new Promise(r => setTimeout(r, 500));
+    return run(`const view = document.querySelector('.board-view').getBoundingClientRect();
+      return [view.width, Object.fromEntries([...document.querySelectorAll('.column')].map(c => {
+        const r = c.getBoundingClientRect();
+        return [c.classList[1], [Math.round(r.left - view.left), Math.round(r.right - view.left)]];
+      }))]`);
+  };
+  const [, before] = await columns();
+  await run(`document.querySelector('.column.inprogress .card').click()`);
+  await until(`return document.querySelector('.board-view.open .detail h3')?.firstChild.textContent === 'Backend'`);
+  assert.equal(await run(`return document.querySelector('.detail .description').textContent`), 'Handlers\nand more');
+  assert.equal(await run(`return document.querySelector('.detail .status').textContent`), 'In progress');
+  assert.equal(await run(`return document.activeElement.className`), 'back');
+  // The panel grew over its own column and pushed the column on its left out left, the ones on its right out right.
+  const [width, open] = await columns();
+  assert.ok(open.todo[1] <= 0, `todo at ${open.todo}`);
+  assert.deepEqual(open.inprogress, before.inprogress);
+  assert.ok(open.blocked[0] >= width && open.done[0] >= width, `blocked at ${open.blocked}, done at ${open.done}`);
+  assert.equal(await run(`return getComputedStyle(document.querySelector('.phase-detail')).clipPath`), 'inset(0px round 14px)');
+  // A column taller than the panel's content: the panel still fills the board's height.
+  assert.deepEqual(await run(`document.querySelector('.column.done').style.height = '700px';
+    return [document.querySelector('.detail').offsetHeight, document.querySelector('.board').offsetHeight]`), [700, 700]);
+  await run(`document.querySelector('.column.done').style.height = ''`);
+  await run(`document.querySelector('.back').click()`);
+  assert.deepEqual((await columns())[1], before);
+  assert.equal(await run(`return getComputedStyle(document.querySelector('.phase-detail')).visibility`), 'hidden');
+  assert.equal(await run(`return document.activeElement.dataset.file`), '20-backend.md');
+});
+
+test('a closed panel leaves no space, and an invalid phase shows the Blocked status', async () => {
+  await run(`document.querySelector('.column.blocked .card').click()`);
+  await until(`return document.querySelector('.board-view.open .detail h3')?.firstChild.textContent === 'Bad'`);
+  assert.equal(await run(`return document.querySelector('.detail .status').textContent`), 'Blocked');
+  await run(`document.querySelector('.detail').style.minHeight = '1500px'; document.querySelector('.back').click()`);
+  await new Promise(r => setTimeout(r, 500));
+  // The board stretches with the shared grid row, so compare with its tallest column.
+  const [view, tallest] = await run(`return [document.querySelector('.board-view').offsetHeight,
+    Math.max(...[...document.querySelectorAll('.column')].map(c => c.offsetHeight))]`);
+  assert.equal(view, tallest);
+});
+
+test('Space on a card opens it, and selecting a card text does not', async () => {
+  await run(`document.querySelector('.column.inprogress .card').focus()`);
+  await type(' ');
+  await new Promise(r => setTimeout(r, 500));
+  assert.equal(await run(`return !!document.querySelector('.board-view.open')`), true);
+  await run(`document.querySelector('.back').click()`);
+  await run(`const card = document.querySelector('.column.inprogress .card');
+    getSelection().selectAllChildren(card.querySelector('.file'));
+    card.click()`);
+  assert.equal(await run(`return !!document.querySelector('.board-view.open')`), false);
+  await run(`getSelection().removeAllRanges()`);
+});
+
+test('a phase whose file goes closes, and stays closed when the file comes back', async () => {
+  const file = join(repos, 'Example-new-feature/backlog/new-feature/20-backend.md');
+  const content = readFileSync(file, 'utf8');
+  await run(`document.querySelector('.column.inprogress .card').click()`);
+  await until(`return document.querySelector('.board-view.open')`);
+  rmSync(file);
+  await until(`return !document.querySelector('.board-view.open') && document.querySelectorAll('.column.inprogress .card').length === 0`);
+  writeFileSync(file, content);
+  await until(`return document.querySelectorAll('.column.inprogress .card').length === 1`);
+  assert.equal(await run(`return !!document.querySelector('.board-view.open')`), false);
 });
 
 test('a reload shows a hand-edited phase file', async () => {

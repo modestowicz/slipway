@@ -262,7 +262,14 @@ function render() {
   renderHeader();
   renderSidebar();
   renderMain();
-  if (focused?.isConnected && document.activeElement !== focused) focused.focus();
+  if (focused?.isConnected) {
+    if (document.activeElement !== focused) focused.focus();
+  } else if (focused?.matches('.back')) {
+    // The panel's chevron and the cards are rebuilt: focus their new copies.
+    document.querySelector('.board-view.open .back')?.focus();
+  } else if (focused?.matches('.card')) {
+    [...document.querySelectorAll('.card')].find(c => c.dataset.file === focused.dataset.file)?.focus();
+  }
 }
 
 function renderHeader() {
@@ -347,19 +354,78 @@ function renderBoard() {
     queueMicrotask(() => attachTerminal(project.name, feature.name));
     return [head, t.el];
   }
+  const phase = openPhase?.key === featureKey(project.name, feature.name) && feature.phases.find(p => p.file === openPhase.file);
+  // Its file is gone: forget it, so the panel does not reopen if the file comes back.
+  if (openPhase?.key === featureKey(project.name, feature.name) && !phase) openPhase = null;
+  // The panel grows from the column of the open phase.
+  const at = phase ? STATUSES.indexOf(columnOf(phase)) : 0;
   return [
     head,
     feature.phases.length ? '' : h('div', { class: 'empty' }, h('p', {}, 'No phases yet.')),
-    h('div', { class: 'board' }, STATUSES.map(renderColumn)),
+    h('div', { class: phase ? 'board-view open' : 'board-view', style: `--at: ${at}` },
+      h('div', { class: 'board', inert: !!phase }, STATUSES.map((status, i) => renderColumn(status, i, at))),
+      h('section', { class: 'phase-detail', inert: !phase }, phase && renderPhaseDetail(phase))),
   ];
+}
+
+// The phase whose details replace the columns: `{key, file}` with the feature key, or null.
+let openPhase = null;
+
+function showPhase(file) {
+  openPhase = { key: featureKey(state.project.name, state.feature.name), file };
+  render();
+  // Built open: restart from closed so the panel slides in.
+  const view = document.querySelector('.board-view');
+  view.classList.remove('open');
+  setColumnHeight(view);
+  void view.offsetWidth;
+  view.classList.add('open');
+  view.querySelector('.back').focus();
+}
+
+// Slides the columns back in; the panel keeps its content until the next render.
+function hidePhase() {
+  const file = openPhase.file;
+  openPhase = null;
+  const view = document.querySelector('.board-view');
+  setColumnHeight(view);
+  view.classList.remove('open');
+  view.querySelector('.board').inert = false;
+  const panel = view.querySelector('.phase-detail');
+  panel.inert = true;
+  [...view.querySelectorAll('.card')].find(c => c.dataset.file === file)?.focus();
+  // Once the 0.3 s close is over, empty the panel: hidden, it still sets the height of the cell it shares with the columns.
+  setTimeout(() => panel.inert && panel.replaceChildren(), 300);
+}
+
+// The panel starts and ends as tall as the column it grows from.
+function setColumnHeight(view) {
+  view.style.setProperty('--h', `${view.querySelectorAll('.column')[view.style.getPropertyValue('--at')].offsetHeight}px`);
+}
+
+function renderPhaseDetail(phase) {
+  const status = columnOf(phase);
+  return h('div', { class: `detail ${status}` },
+    h('div', { class: 'detail-head' },
+      h('button', { type: 'button', class: 'back', 'aria-label': 'Back to board', onclick: hidePhase,
+        innerHTML: '<svg viewBox="0 0 12 12" width="14" height="14"><path d="M7.5 2.5L4 6l3.5 3.5"/></svg>' }),
+      h('h3', {}, phase.name, errorIcon(phase.error))),
+    h('div', { class: 'detail-meta' },
+      h('span', { class: 'status' }, LABELS[status]),
+      h('code', {}, phase.file),
+      phase.updated_at > 0 && h('small', {}, `Updated ${new Date(phase.updated_at).toLocaleString()}`)),
+    phase.error && h('p', { class: 'form-error' }, phase.error),
+    phase.description.trim() ? h('p', { class: 'description' }, phase.description.trim()) : h('p', { class: 'muted' }, 'No description.'));
 }
 
 // An invalid phase goes in Blocked, whatever its status.
 const columnOf = phase => (phase.error ? 'blocked' : phase.status);
 
-function renderColumn(status) {
+// `at`: the column the panel grows from; the columns left of it move out to the left, the others to the right.
+function renderColumn(status, i, at) {
   const phases = state.feature.phases.filter(p => columnOf(p) === status);
-  return h('section', { class: `column ${status}` },
+  const shift = i < at ? -at : i > at ? STATUSES.length - 1 - at : 0;
+  return h('section', { class: `column ${status}`, style: `--shift: ${shift}` },
     h('div', { class: 'column-head' },
       h('h3', {}, LABELS[status], ' ', h('span', { class: 'count' }, phases.length))),
     phases.map(renderCard));
@@ -368,7 +434,11 @@ function renderColumn(status) {
 const firstLine = text => text.trim().split('\n')[0];
 
 function renderCard(phase) {
-  return h('article', { class: 'card' },
+  // Like a native button: Enter on keydown, Space on keyup, so the keyup does not land on the panel's focused chevron.
+  return h('article', { class: 'card', tabindex: 0, role: 'button', 'data-file': phase.file,
+    onclick: () => { if (!getSelection().toString()) showPhase(phase.file); },
+    onkeydown: e => { if (e.key === ' ') e.preventDefault(); if (e.key === 'Enter') showPhase(phase.file); },
+    onkeyup: e => { if (e.key === ' ') showPhase(phase.file); } },
     h('small', { class: 'file' }, phase.file),
     h('strong', {}, phase.name, errorIcon(phase.error)),
     phase.description.trim() && h('p', {}, firstLine(phase.description)));

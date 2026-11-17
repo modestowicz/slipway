@@ -315,6 +315,47 @@ main { flex: 1; min-width: 0; padding: 28px 32px 40px; }
 }
 .empty button { margin-top: 14px; }
 
+/* Phase details: the panel grows from its column (--at) to the full width, and its edges push the other columns out.
+   A column step is (board width + 20px gap) / 4: 25% + 5px of the panel, 100% + 20px of a column. */
+.board-view { display: grid; overflow: hidden; }
+.board-view > * { grid-area: 1 / 1; }
+.board-view .column { transition: transform 0.3s ease; }
+.board-view.open .column { transform: translateX(calc(var(--shift) * (100% + 20px))); }
+.phase-detail {
+  /* A grid, so the panel fills the board's height when its content is shorter than the tallest column. */
+  display: grid;
+  z-index: 1;
+  visibility: hidden;
+  clip-path: inset(0 calc((3 - var(--at)) * (25% + 5px)) calc(100% - var(--h, 100%)) calc(var(--at) * (25% + 5px)) round 14px);
+  transition: clip-path 0.3s ease, visibility 0s 0.3s;
+}
+.board-view.open .phase-detail { visibility: visible; clip-path: inset(0 round 14px); transition: clip-path 0.3s ease; }
+.phase-detail .detail > * { opacity: 0; transition: opacity 0.2s; }
+.board-view.open .phase-detail .detail > * { opacity: 1; transition: opacity 0.2s 0.1s; }
+.card[role=button] { cursor: pointer; }
+.detail {
+  --status: var(--todo);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 20px 24px;
+  min-height: 240px;
+  box-shadow: var(--shadow-sm);
+}
+.detail.inprogress { --status: var(--inprogress); }
+.detail.blocked { --status: var(--blocked); }
+.detail.done { --status: var(--done); }
+.detail-head { display: flex; align-items: center; gap: 10px; }
+.detail-head h3 { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+.back { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
+.back svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 12px 0 0 42px; color: var(--muted); }
+.detail-meta .status { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 600; }
+.detail-meta .status::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--status); }
+.detail .form-error, .detail .description, .detail .muted { max-width: 900px; margin: 16px 0 0 42px; }
+.detail .description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.detail .muted { color: var(--muted); }
+
 /* --- Archive --- */
 
 .archive { display: grid; gap: 10px; max-width: 900px; }
@@ -356,6 +397,10 @@ dialog::backdrop { background: rgb(16 24 40 / 0.4); }
   main { padding: 20px 16px 32px; }
   .board { grid-template-columns: 1fr; gap: 16px; }
   .column { min-height: 0; }
+  /* One column per row: the panel just replaces the board. */
+  .board-view.open .column { transform: none; }
+  .board-view.open .board { display: none; }
+  .phase-detail, .board-view.open .phase-detail { clip-path: none; transition: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
