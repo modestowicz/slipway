@@ -147,10 +147,17 @@ test('with a repos folder, shows the first project and its first feature', async
   assert.deepEqual(await run(`return [...document.querySelectorAll('.features strong')].map(s => s.firstChild.textContent)`), ['broken', 'new-feature']);
 });
 
+test('the logo is at the left end of the title bar, its top 3px above the window button icons', async () => {
+  const [logo, icon] = await run(`return [document.querySelector('header h1 img'), document.querySelector('#window-close svg')].map(el => { const { top, left } = el.getBoundingClientRect(); return { top, left }; })`);
+  assert.equal(logo.top, icon.top - 3);
+  assert.equal(logo.left, 15);
+  assert.equal(await run(`return document.querySelector('header h1').parentElement.className`), 'titlebar');
+});
+
 test('the main bar is one line below the window buttons', async () => {
   const [buttonsBottom, tops, centers] = await run(`
     const rect = el => el.getBoundingClientRect();
-    const items = ['header h1', '#project-select', '#terminal-command', '#new-project', '#repo-dir'].map(s => rect(document.querySelector(s)));
+    const items = ['#project-select', '#terminal-command', '#new-project', '#repo-dir'].map(s => rect(document.querySelector(s)));
     return [rect(document.querySelector('.window-controls')).bottom, items.map(r => r.top), items.map(r => r.top + r.height / 2)]`);
   for (const top of tops) assert.ok(top >= buttonsBottom, `${top} >= ${buttonsBottom}`);
   for (const center of centers) assert.ok(Math.abs(center - centers[0]) < 4, `centers ${centers}`);

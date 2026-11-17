@@ -3,8 +3,11 @@ import * as api from './api.js';
 const STATUSES = ['todo', 'inprogress', 'blocked', 'done'];
 const LABELS = { todo: 'To do', inprogress: 'In progress', blocked: 'Blocked', done: 'Done' };
 
-// The header is the title bar: macOS draws its own window buttons over it, other platforms get the app's.
-if (navigator.userAgent.includes('Mac')) document.documentElement.classList.add('mac');
+// The header is the title bar: macOS draws its own window buttons over its left end, so the logo moves to the row below; other platforms get the app's buttons.
+if (navigator.userAgent.includes('Mac')) {
+  document.documentElement.classList.add('mac');
+  document.querySelector('.bar').prepend(document.querySelector('header h1'));
+}
 
 const $ = id => document.getElementById(id);
 
