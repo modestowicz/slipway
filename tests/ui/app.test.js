@@ -405,7 +405,7 @@ test('Edit description rewrites the feature meta.md', async () => {
   await run(`const f = document.querySelector('#create form'); f.description.value = 'Second plan'; f.querySelector('button[type=submit]').click()`);
   await until(`return document.querySelector('.feature-head p').textContent === 'Second plan'`);
   assert.equal(await run(`return document.getElementById('create').open`), false);
-  assert.equal(readFileSync(join(repos, 'Created-first/backlog/first/meta.md'), 'utf8'), 'Second plan');
+  assert.equal(readFileSync(join(repos, 'Created-first/backlog/first/meta.md'), 'utf8'), '# first\n\nSecond plan');
 });
 
 test('Instructions saves the CLAUDE.md block and replaces it in all open features', async () => {

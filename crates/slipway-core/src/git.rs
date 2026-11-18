@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{Status, add_instructions, scan_project, valid_name, write_atomic};
+use crate::{Status, add_instructions, meta_text, scan_project, valid_name, write_atomic};
 
 /// The `git` binary. An app started from Finder, the Dock or the Start menu does not get the shell's `PATH`,
 /// so the usual install folders are tried after it.
@@ -65,9 +65,20 @@ pub fn create_project(repos: &Path, name: &str, description: &str) -> Result<Pat
     Ok(root)
 }
 
-/// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md`, and the `instructions` in `CLAUDE.md`. Git refuses an existing branch.
-pub fn create_feature(repos: &Path, project: &str, name: &str, description: &str, instructions: &str) -> Result<PathBuf, String> {
+/// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md` with `title` and `description`, and the `instructions` in `CLAUDE.md`. Git refuses an existing branch.
+pub fn create_feature(
+    repos: &Path,
+    project: &str,
+    name: &str,
+    title: &str,
+    description: &str,
+    instructions: &str,
+) -> Result<PathBuf, String> {
     let root = project_root(repos, project, name)?;
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > 100 || title.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
+        return Err("feature name must be one line of at most 100 characters".to_string());
+    }
     if description.trim().is_empty() {
         return Err("a feature needs a description".to_string());
     }
@@ -82,7 +93,7 @@ pub fn create_feature(repos: &Path, project: &str, name: &str, description: &str
     git(&root, &["worktree", "add", "-q", "-b", name, path, "main"])?;
     let dir = worktree.join("backlog").join(name);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    write_atomic(&dir.join("meta.md"), description.as_bytes()).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join("meta.md"), meta_text(title, description).as_bytes()).map_err(|e| e.to_string())?;
     // The feature exists by now, so a failure here must not report it as not created. The next description save retries.
     if let Err(e) = add_instructions(&worktree, instructions) {
         eprintln!("adding instructions: {e}");

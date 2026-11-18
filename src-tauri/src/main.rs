@@ -16,7 +16,7 @@ use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_s
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use slipway_core::{
-    DEFAULT_INSTRUCTIONS, Feature, Project, Watcher, add_instructions, check_instructions, replace_instructions, scan,
+    DEFAULT_INSTRUCTIONS, Feature, Project, Watcher, add_instructions, check_instructions, meta_text, replace_instructions, scan,
     scan_project, valid_name, write_atomic,
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -257,7 +257,7 @@ fn list_features(app: AppHandle, project: String) -> Result<Vec<Value>, String> 
     Ok(features
         .into_iter()
         .map(|f| {
-            let mut v = json!({"name": f.name, "description": f.description, "path": f.path});
+            let mut v = json!({"name": f.name, "title": f.title, "description": f.description, "path": f.path});
             if let Some(e) = f.error {
                 v["error"] = e.into();
             }
@@ -280,8 +280,10 @@ fn set_feature_description(app: AppHandle, project: String, feature: String, des
     if description.trim().is_empty() {
         return Err("a feature needs a description".to_string());
     }
-    let path = get_feature(app.clone(), project, feature.clone())?.path;
-    write_atomic(&path.join("backlog").join(&feature).join("meta.md"), description.as_bytes()).map_err(|e| e.to_string())?;
+    let f = get_feature(app.clone(), project, feature.clone())?;
+    let path = f.path;
+    write_atomic(&path.join("backlog").join(&feature).join("meta.md"), meta_text(&f.title, &description).as_bytes())
+        .map_err(|e| e.to_string())?;
     // The description is saved by now, so a failure here must not report the save as failed.
     if let Err(e) = instructions(&app).and_then(|text| add_instructions(&path, &text)) {
         eprintln!("adding instructions: {e}");
@@ -323,8 +325,8 @@ fn create_project(app: AppHandle, name: String, description: String) -> Result<P
 }
 
 #[tauri::command(async)]
-fn create_feature(app: AppHandle, project: String, name: String, description: String) -> Result<PathBuf, String> {
-    slipway_core::create_feature(&repo_dir(&app)?, &project, &name, &description, &instructions(&app)?)
+fn create_feature(app: AppHandle, project: String, name: String, title: String, description: String) -> Result<PathBuf, String> {
+    slipway_core::create_feature(&repo_dir(&app)?, &project, &name, &title, &description, &instructions(&app)?)
 }
 
 #[tauri::command(async)]

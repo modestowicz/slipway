@@ -21,6 +21,8 @@ pub struct Project {
 #[derive(Debug, Clone, Serialize)]
 pub struct Feature {
     pub name: String,
+    /// The `# Name` heading of `meta.md`, or `title_from_name` without one.
+    pub title: String,
     pub description: String,
     /// The worktree that holds `backlog/<name>/`: the feature worktree, or main for merged features.
     pub path: PathBuf,
@@ -102,9 +104,31 @@ pub(crate) fn worktree_project(worktree: &Path) -> Option<String> {
     }
 }
 
+/// A feature's title from its folder name: dashes to spaces, first character uppercased (`old-feature` to `Old feature`).
+pub fn title_from_name(name: &str) -> String {
+    let mut chars = name.chars();
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect::<String>().replace('-', " "))
+}
+
+/// The title and description of a feature's `meta.md`, with `\r\n` already normalized: a `# Name` heading on the
+/// first line is the title. Without one, the title comes from `name` and the whole text is the description.
+pub fn parse_meta(name: &str, text: &str) -> (String, String) {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+    match first.strip_prefix("# ") {
+        Some(heading) => {
+            let title = heading.trim();
+            let title = if title.is_empty() { title_from_name(name) } else { title.to_string() };
+            (title, rest.trim().to_string())
+        }
+        None => (title_from_name(name), text.trim().to_string()),
+    }
+}
+
 fn read_feature(name: &str, worktree: &Path, dir: &Path) -> io::Result<Feature> {
     let mut feature = Feature {
         name: name.to_string(),
+        title: title_from_name(name),
         description: String::new(),
         path: worktree.to_path_buf(),
         error: None,
@@ -117,7 +141,7 @@ fn read_feature(name: &str, worktree: &Path, dir: &Path) -> io::Result<Feature> 
         Ok(bytes) => match String::from_utf8(bytes) {
             Err(_) => feature.error = Some("meta.md is not UTF-8".to_string()),
             Ok(text) => {
-                feature.description = text.replace("\r\n", "\n").trim().to_string();
+                (feature.title, feature.description) = parse_meta(name, &text.replace("\r\n", "\n"));
                 if feature.description.is_empty() {
                     feature.error = Some("meta.md is empty".to_string());
                 }
@@ -148,4 +172,29 @@ fn read_feature(name: &str, worktree: &Path, dir: &Path) -> io::Result<Feature> 
     }
     sort_phases(&mut feature.phases);
     Ok(feature)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_meta, title_from_name};
+
+    #[test]
+    fn titles_from_names() {
+        assert_eq!(title_from_name("a"), "A");
+        assert_eq!(title_from_name("old-feature"), "Old feature");
+        assert_eq!(title_from_name("x.y_z"), "X.y_z");
+    }
+
+    #[test]
+    fn parses_meta() {
+        let p = |text| parse_meta("old-feature", text);
+        let own = |t: &str, d: &str| (t.to_string(), d.to_string());
+        assert_eq!(p("# My Title \n\nPlan\n\nMore\n"), own("My Title", "Plan\n\nMore"));
+        assert_eq!(p("Plan\n# Heading\n"), own("Old feature", "Plan\n# Heading"));
+        assert_eq!(p("# Only"), own("Only", ""));
+        assert_eq!(p("# Only\n\n"), own("Only", ""));
+        assert_eq!(p("#Tag\nPlan"), own("Old feature", "#Tag\nPlan"));
+        assert_eq!(p("#  \nPlan"), own("Old feature", "Plan"));
+        assert_eq!(p("\u{feff}# Bom\nPlan"), own("Bom", "Plan"));
+    }
 }

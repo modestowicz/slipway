@@ -8,9 +8,9 @@ mod write;
 
 pub use git::{create_feature, create_project, find_git, merge_feature, remove_feature};
 pub use phase::{Phase, Status, parse_phase, sort_phases};
-pub use scan::{Feature, Project, scan, scan_project};
+pub use scan::{Feature, Project, parse_meta, scan, scan_project, title_from_name};
 pub use watch::{Watcher, watch};
-pub use write::{DEFAULT_INSTRUCTIONS, add_instructions, check_instructions, replace_instructions, write_atomic};
+pub use write::{DEFAULT_INSTRUCTIONS, add_instructions, check_instructions, meta_text, replace_instructions, write_atomic};
 
 /// A project or feature name that is a valid folder and branch name on every platform.
 pub fn valid_name(name: &str) -> bool {

@@ -7,7 +7,7 @@ use slipway_core::{Status, scan, scan_project};
 fn scans_open_merged_and_invalid_features() {
     let r = Repos::new();
     r.project("Example", "Example app\r\n");
-    r.feature("Example", "new-feature", "Layout mode toggle.");
+    r.feature("Example", "new-feature", "# Layout mode\r\n\r\nLayout mode toggle.");
     r.write(
         "Example-new-feature/backlog/new-feature/20-backend.md",
         "---\nstatus: inprogress\n---\n# Backend\n\nHandlers\n",
@@ -48,6 +48,8 @@ fn scans_open_merged_and_invalid_features() {
         [("empty-meta", Some("meta.md is empty")), ("new-feature", None), ("no-meta", Some("meta.md missing"))]
     );
 
+    let titles: Vec<&str> = p.features.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles, ["Empty meta", "Layout mode", "No meta"]);
     let f = &p.features[1];
     assert_eq!(f.description, "Layout mode toggle.");
     assert_eq!(f.path, r.path().join("Example-new-feature"));
@@ -67,6 +69,7 @@ fn scans_open_merged_and_invalid_features() {
     assert_eq!(p.archive.len(), 1);
     let a = &p.archive[0];
     assert_eq!((a.name.as_str(), a.description.as_str(), a.error.as_deref()), ("old-feature", "Old feature", None));
+    assert_eq!(a.title, "Old feature");
     assert_eq!(a.path, r.path().join("Example"));
     assert_eq!(a.phases[0].name, "Old backend");
 

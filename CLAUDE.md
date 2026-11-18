@@ -15,7 +15,7 @@ The agent runs inside a Docker container (see the container instructions for the
 <!-- slipway -->
 ## Backlog
 
-- This worktree's feature is the folder in `backlog/` named after the current git branch. Its `meta.md` is the feature's description and plan; its other `.md` files are the phases. Edit them directly.
+- This worktree's feature is the folder in `backlog/` named after the current git branch. Its `meta.md` is a `# Name` heading with the feature's name, then the feature's description and plan; its other `.md` files are the phases. Edit them directly.
 - Phase file name: `<number>-<slug>.md`, for example `10-schema.md`, `20-backend.md`. Numbers set the order and must be unique.
 - Phase file content: an optional frontmatter with only a `status:` line (`todo`, `inprogress`, `blocked` or `done`; none means `todo`), then a `# Name` heading, then the description:
 
@@ -28,13 +28,13 @@ The agent runs inside a Docker container (see the container instructions for the
   Schema and handlers
   ```
 
-- Keep `meta.md` non-empty and keep each phase in this format: the Slipway app shows invalid files with an error.
+- Keep `meta.md` non-empty, with its heading, and keep each phase in this format: the Slipway app shows invalid files with an error.
 
 ### Planning
 
 When asked to create a plan, write it in the backlog:
 
-- `meta.md`: keep the feature description already in it unchanged, as reference. Add only the decisions made while planning and the questions the user must answer before implementation starts, if any.
+- `meta.md`: keep the `# Name` heading and the feature description already in it unchanged, as reference. Add only the decisions made while planning and the questions the user must answer before implementation starts, if any.
 - Phase files: one per phase, with all of its implementation details.
 
 ### Implementing
