@@ -116,8 +116,8 @@ fn project_root(repos: &Path, project: &str, name: &str) -> Result<PathBuf, Stri
     Ok(root)
 }
 
-/// `git -C <repos>/<project> merge --no-edit <name>`, once every phase is `done` and both worktrees are clean.
-/// A failed merge is aborted, so main stays on its old commit.
+/// `git -C <repos>/<project> merge --squash <name>` and `git commit -m <title>`, once every phase is `done` and both
+/// worktrees are clean. A failed squash or commit is reset, so main stays on its old commit.
 pub fn merge_feature(repos: &Path, project: &str, name: &str) -> Result<(), String> {
     let root = project_root(repos, project, name)?;
     let p = scan_project(repos, project)
@@ -143,9 +143,11 @@ pub fn merge_feature(repos: &Path, project: &str, name: &str) -> Result<(), Stri
     if !git(&root, &["status", "--porcelain", "--untracked-files=no"])?.is_empty() {
         return Err(format!("{} has uncommitted changes", root.display()));
     }
-    // The aborts below must not throw away a merge the user has in progress.
-    if git(&root, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_ok() {
-        return Err(format!("{} has a merge in progress", root.display()));
+    // The reset below must not throw away a merge, cherry-pick or revert the user has in progress.
+    for head in ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"] {
+        if git(&root, &["rev-parse", "-q", "--verify", head]).is_ok() {
+            return Err(format!("{} has a merge, cherry-pick or revert in progress", root.display()));
+        }
     }
     // The checks above read this worktree, so it must hold the branch that is merged.
     if git(&f.path, &["symbolic-ref", "--short", "HEAD"]).unwrap_or_default() != name {
@@ -154,9 +156,14 @@ pub fn merge_feature(repos: &Path, project: &str, name: &str) -> Result<(), Stri
     if !git(&f.path, &["status", "--porcelain", "--untracked-files=all"])?.is_empty() {
         return Err(format!("{} has uncommitted changes", f.path.display()));
     }
-    git(&root, &["merge", "-q", "--no-edit", name]).map(drop).inspect_err(|_| {
-        let _ = git(&root, &["merge", "--abort"]);
-    })
+    // `--ff` overrides `merge.ff=false`, which git refuses with `--squash`. `--cleanup=verbatim` keeps a title
+    // starting with `#` under `commit.cleanup=strip`. `--squash` sets no MERGE_HEAD, so `merge --abort` cannot undo it; `reset --merge` drops what it staged.
+    git(&root, &["merge", "-q", "--squash", "--ff", name])
+        .and_then(|_| git(&root, &["commit", "-q", "--cleanup=verbatim", "-m", &f.title]))
+        .map(drop)
+        .inspect_err(|_| {
+            let _ = git(&root, &["reset", "-q", "--merge"]);
+        })
 }
 
 /// `git worktree remove <repos>/<project>-<name>`, without `--force`. Called after `merge_feature`.

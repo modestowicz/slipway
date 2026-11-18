@@ -548,7 +548,8 @@ test('Merge merges into main, removes the worktree and opens the archive', async
   // Merged before, and listed first: the merge must still land on the feature it merged.
   write('Created/backlog/a-older/meta.md', 'Older');
   git('-C', 'Created-first', 'add', '-A');
-  git('-C', 'Created-first', 'commit', '-q', '-m', 'First');
+  git('-C', 'Created-first', 'commit', '-q', '-m', 'Work');
+  const old = git('-C', 'Created', 'rev-parse', 'HEAD').trim();
   // Its saved view, cleared once it is in the archive.
   await until(`return location.hash === '#/projects/Created/features/first'`);
   const config = readConfig();
@@ -560,7 +561,9 @@ test('Merge merges into main, removes the worktree and opens the archive', async
   assert.equal(await run(`return document.getElementById('create').open`), false);
   assert.deepEqual(await sidebarFeatures(), ['A older', 'First']);
   assert.ok(!existsSync(join(repos, 'Created-first')));
+  // One squashed commit named after the feature, not the worktree's commit.
   assert.equal(git('-C', 'Created', 'log', '-1', '--format=%s').trim(), 'First');
+  assert.equal(git('-C', 'Created', 'log', '-1', '--format=%P').trim(), old);
   // Back on the Backlog tab, the other open feature: the merged one's feature and phase are gone.
   await sidebarTab('Backlog');
   await until(`return location.hash === '#/projects/Created/features/my-new-feature'`);

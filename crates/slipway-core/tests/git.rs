@@ -109,7 +109,18 @@ fn merges_and_removes_a_feature() {
     git_env();
     let r = Repos::new();
     let wt = done_feature(&r);
+    r.write("Example-f/code.txt", "code");
+    r.git(&["-C", "Example-f", "add", "-A"]);
+    r.git(&["-C", "Example-f", "commit", "-q", "-m", "Code"]);
+    let main = r.path().join("Example");
+    let old = git_out(&main, &["rev-parse", "HEAD"]);
+    // Refused with `--squash` unless the merge passes `--ff`.
+    r.git(&["-C", "Example", "config", "merge.ff", "false"]);
     merge_feature(r.path(), "Example", "f").unwrap();
+    // One squashed commit on top of main, named after the feature.
+    assert_eq!(git_out(&main, &["log", "-1", "--format=%s"]), "T");
+    assert_eq!(git_out(&main, &["log", "-1", "--format=%P"]), old);
+    assert_eq!(std::fs::read_to_string(main.join("code.txt")).unwrap(), "code");
     assert!(merge_feature(r.path(), "Example", "f").unwrap_err().contains("already merged"));
     remove_feature(r.path(), "Example", "f").unwrap();
     assert!(!wt.exists());
@@ -163,7 +174,22 @@ fn refuses_to_merge_unfinished_or_dirty_features() {
     r.git(&["-C", "Example", "commit", "-q", "-m", "Side y"]);
     r.git(&["-C", "Example", "checkout", "-q", "main"]);
     r.git(&["-C", "Example", "merge", "-q", "--no-commit", "-s", "ours", "side"]);
-    assert!(err(&r).contains("merge in progress"));
+    assert!(err(&r).contains("merge, cherry-pick or revert in progress"));
+
+    let r = Repos::new();
+    done_feature(&r);
+    // A cherry-pick stopped on a conflict, its files then restored by hand: only CHERRY_PICK_HEAD tells it.
+    r.write("Example/y.txt", "main");
+    r.git(&["-C", "Example", "add", "y.txt"]);
+    r.git(&["-C", "Example", "commit", "-q", "-m", "Main y"]);
+    r.git(&["-C", "Example", "checkout", "-q", "-b", "side", "HEAD~1"]);
+    r.write("Example/y.txt", "side");
+    r.git(&["-C", "Example", "add", "y.txt"]);
+    r.git(&["-C", "Example", "commit", "-q", "-m", "Side y"]);
+    r.git(&["-C", "Example", "checkout", "-q", "main"]);
+    let _ = Command::new("git").args(["-C", r.path().join("Example").to_str().unwrap(), "cherry-pick", "side"]).output();
+    r.git(&["-C", "Example", "checkout", "-q", "HEAD", "--", "y.txt"]);
+    assert!(err(&r).contains("merge, cherry-pick or revert in progress"));
 
     let r = Repos::new();
     done_feature(&r);
@@ -184,6 +210,7 @@ fn a_conflict_leaves_main_clean_on_its_old_commit() {
     let r = Repos::new();
     done_feature(&r);
     r.write("Example-f/x.txt", "feature");
+    r.write("Example-f/only-feature.txt", "feature");
     r.git(&["-C", "Example-f", "add", "-A"]);
     r.git(&["-C", "Example-f", "commit", "-q", "-m", "Feature x"]);
     r.write("Example/x.txt", "main");
@@ -194,6 +221,27 @@ fn a_conflict_leaves_main_clean_on_its_old_commit() {
     assert!(merge_feature(r.path(), "Example", "f").unwrap_err().contains("CONFLICT"));
     let main = r.path().join("Example");
     assert_eq!(git_out(&main, &["rev-parse", "HEAD"]), head);
-    assert_eq!(git_out(&main, &["status", "--porcelain", "--untracked-files=no"]), "");
+    // Untracked files too: the squash added only-feature.txt, the reset must remove it.
+    assert_eq!(git_out(&main, &["status", "--porcelain"]), "?? backlog/");
+    assert!(r.path().join("Example-f").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_commit_leaves_main_clean_on_its_old_commit() {
+    use std::os::unix::fs::PermissionsExt;
+    git_env();
+    let r = Repos::new();
+    done_feature(&r);
+    let main = r.path().join("Example");
+    let head = git_out(&main, &["rev-parse", "HEAD"]);
+    let hook = main.join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\necho hook refused >&2\nexit 1\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(merge_feature(r.path(), "Example", "f").unwrap_err().contains("hook refused"));
+    assert_eq!(git_out(&main, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git_out(&main, &["status", "--porcelain"]), "?? backlog/");
     assert!(r.path().join("Example-f").exists());
 }
