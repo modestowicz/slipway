@@ -8,8 +8,9 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
@@ -154,6 +155,8 @@ struct Terminal {
     killer: Box<dyn ChildKiller + Send + Sync>,
     /// Swapped when the UI reattaches, for example after a webview reload.
     output: Arc<Mutex<Channel>>,
+    /// Receives once the process has exited.
+    exited: mpsc::Receiver<()>,
 }
 
 /// Running terminals by `(project, feature)`.
@@ -230,8 +233,10 @@ fn terminal_open(
     let handle = app.clone();
     let k = key.clone();
     let out = output.clone();
+    let (exit_tx, exited) = mpsc::channel();
     thread::spawn(move || {
         let code = child.wait().map_or(1, |s| s.exit_code());
+        let _ = exit_tx.send(());
         // Dropping the master ends the reader on Windows (ConPTY); on Unix it drains what is left first.
         handle.state::<Terminals>().0.lock().unwrap().remove(&k);
         let _ = reading.join();
@@ -242,7 +247,7 @@ fn terminal_open(
     });
 
     // The waiter's remove blocks on this lock until the insert is done.
-    terminals.insert(key, Terminal { id, master: pair.master, writer, killer, output });
+    terminals.insert(key, Terminal { id, master: pair.master, writer, killer, output, exited });
     Ok(id)
 }
 
@@ -350,6 +355,20 @@ fn set_instructions(app: AppHandle, text: String, apply: bool) -> Result<Value, 
     Ok(json!({"updated": updated, "errors": errors}))
 }
 
+#[tauri::command(async)]
+fn merge_feature(app: AppHandle, project: String, feature: String) -> Result<(), String> {
+    let repos = repo_dir(&app)?;
+    slipway_core::merge_feature(&repos, &project, &feature)?;
+    // The terminal's process has the worktree as its working folder.
+    let terminal = app.state::<Terminals>().0.lock().unwrap().remove(&(project.clone(), feature.clone()));
+    if let Some(mut t) = terminal {
+        let _ = t.killer.kill();
+        // A process still exiting may write to the worktree or hold it open, which fails the remove.
+        let _ = t.exited.recv_timeout(Duration::from_secs(5));
+    }
+    slipway_core::remove_feature(&repos, &project, &feature)
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -371,7 +390,8 @@ fn main() {
             set_feature_description,
             get_archive,
             get_instructions,
-            set_instructions
+            set_instructions,
+            merge_feature
         ])
         .build(tauri::generate_context!())
         .expect("error while running Slipway")

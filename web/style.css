@@ -78,9 +78,10 @@ button {
   box-shadow: var(--shadow-sm);
   white-space: nowrap;
 }
-button:hover { background: var(--hover); }
+button:enabled:hover { background: var(--hover); }
 button.primary { background: var(--accent-btn); border-color: var(--accent-btn); color: #fff; }
-button.primary:hover { background: var(--accent-btn-hover); border-color: var(--accent-btn-hover); }
+button.primary:enabled:hover { background: var(--accent-btn-hover); border-color: var(--accent-btn-hover); }
+button:disabled { opacity: 0.5; cursor: default; }
 input:hover, select:hover, textarea:hover { border-color: var(--muted); }
 /* A transparent outline, not none: forced-colors mode drops the box-shadow but shows the outline. */
 input:focus, select:focus, textarea:focus { outline: 2px solid transparent; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -235,7 +236,7 @@ main { flex: 1; min-width: 0; padding: 28px 32px 40px; }
   overflow-wrap: anywhere;
 }
 .feature-head .markdown { max-width: 900px; margin-top: 12px; font-size: 15px; color: var(--muted); }
-#edit-description { margin-top: 12px; }
+.feature-actions { display: flex; gap: 8px; margin-top: 12px; }
 
 /* --- Markdown --- */
 

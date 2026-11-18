@@ -1,4 +1,4 @@
-//! Slipway core: names, phase files, the scan of a repos folder, creating projects and features, and watching for changes.
+//! Slipway core: names, phase files, the scan of a repos folder, creating, merging and removing features, and watching for changes.
 
 mod git;
 mod phase;
@@ -6,7 +6,7 @@ mod scan;
 mod watch;
 mod write;
 
-pub use git::{create_feature, create_project, find_git};
+pub use git::{create_feature, create_project, find_git, merge_feature, remove_feature};
 pub use phase::{Phase, Status, parse_phase, sort_phases};
 pub use scan::{Feature, Project, scan, scan_project};
 pub use watch::{Watcher, watch};

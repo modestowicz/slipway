@@ -17,6 +17,7 @@ export const getArchive = project => invoke('get_archive', { project });
 export const getInstructions = () => invoke('get_instructions');
 // Resolves to {updated, errors}: with apply, the open features whose CLAUDE.md block was replaced, and the failures.
 export const setInstructions = (text, apply) => invoke('set_instructions', { text, apply });
+export const mergeFeature = (project, feature) => invoke('merge_feature', { project, feature });
 
 export const setTerminalCommand = (project, command) => invoke('set_terminal_command', { project, command });
 // Starts the feature's process unless it runs, then streams its output to onData as Uint8Array chunks.

@@ -4,7 +4,7 @@ use std::process::Command;
 use std::sync::Once;
 
 use common::Repos;
-use slipway_core::{create_feature, create_project, find_git, scan_project};
+use slipway_core::{create_feature, create_project, find_git, merge_feature, remove_feature, scan_project};
 
 /// The create operations run git with the process environment, so the test identity is set there.
 fn git_env() {
@@ -13,6 +13,8 @@ fn git_env() {
         for (k, v) in [
             ("GIT_CONFIG_GLOBAL", "/dev/null"),
             ("GIT_CONFIG_NOSYSTEM", "1"),
+            // English messages, for the asserts on git's errors.
+            ("LC_ALL", "C"),
             ("GIT_AUTHOR_NAME", "Test"),
             ("GIT_AUTHOR_EMAIL", "test@example.com"),
             ("GIT_COMMITTER_NAME", "Test"),
@@ -79,4 +81,108 @@ fn refuses_conflicts_and_bad_input() {
     assert!(err(create_feature(r.path(), "Example", "con", "C", "R")).contains("invalid feature name"));
     assert!(err(create_feature(r.path(), "Missing", "c", "C", "R")).contains("project not found"));
     assert!(!r.path().join("Example-c").exists());
+}
+
+/// Project `Example` and feature `f` with every phase `done` and committed.
+fn done_feature(r: &Repos) -> std::path::PathBuf {
+    create_project(r.path(), "Example", "Example app").unwrap();
+    let wt = create_feature(r.path(), "Example", "f", "Plan", "R").unwrap();
+    r.write("Example-f/backlog/f/10-a.md", "---\nstatus: done\n---\n# A\n");
+    r.git(&["-C", "Example-f", "add", "-A"]);
+    r.git(&["-C", "Example-f", "commit", "-q", "-m", "Phase A"]);
+    wt
+}
+
+#[test]
+fn merges_and_removes_a_feature() {
+    git_env();
+    let r = Repos::new();
+    let wt = done_feature(&r);
+    merge_feature(r.path(), "Example", "f").unwrap();
+    assert!(merge_feature(r.path(), "Example", "f").unwrap_err().contains("already merged"));
+    remove_feature(r.path(), "Example", "f").unwrap();
+    assert!(!wt.exists());
+    let p = scan_project(r.path(), "Example").unwrap().unwrap();
+    assert!(p.features.is_empty());
+    assert_eq!(p.archive.len(), 1);
+    assert_eq!(p.archive[0].name, "f");
+    assert_eq!(p.archive[0].phases.len(), 1);
+}
+
+#[test]
+fn refuses_to_merge_unfinished_or_dirty_features() {
+    git_env();
+    let err = |r: &Repos| merge_feature(r.path(), "Example", "f").unwrap_err();
+
+    let r = Repos::new();
+    create_project(r.path(), "Example", "").unwrap();
+    create_feature(r.path(), "Example", "f", "Plan", "R").unwrap();
+    r.git(&["-C", "Example-f", "add", "-A"]);
+    r.git(&["-C", "Example-f", "commit", "-q", "-m", "Plan"]);
+    assert!(err(&r).contains("no phases"));
+    r.write("Example-f/backlog/f/meta.md", "");
+    r.git(&["-C", "Example-f", "commit", "-qam", "Empty"]);
+    assert!(err(&r).contains("meta.md is empty"));
+    r.write("Example-f/backlog/f/meta.md", "Plan");
+    r.git(&["-C", "Example-f", "commit", "-qam", "Plan"]);
+    r.write("Example-f/backlog/f/10-a.md", "# A\n");
+    r.git(&["-C", "Example-f", "add", "-A"]);
+    r.git(&["-C", "Example-f", "commit", "-q", "-m", "A"]);
+    assert!(err(&r).contains("phase not done: 10-a.md"));
+    r.write("Example-f/backlog/f/10-a.md", "---\nstatus: done\n---\nno heading\n");
+    r.git(&["-C", "Example-f", "commit", "-qam", "Invalid"]);
+    assert!(err(&r).contains("phase not done: 10-a.md"));
+
+    let r = Repos::new();
+    done_feature(&r);
+    r.write("Example-f/notes.txt", "");
+    assert!(err(&r).contains("Example-f has uncommitted changes"));
+
+    let r = Repos::new();
+    done_feature(&r);
+    r.git(&["-C", "Example-f", "checkout", "-q", "-b", "other"]);
+    assert!(err(&r).contains("Example-f is not on f"));
+
+    let r = Repos::new();
+    done_feature(&r);
+    // A merge with no changes to commit yet: only MERGE_HEAD tells it.
+    r.git(&["-C", "Example", "checkout", "-q", "-b", "side"]);
+    r.write("Example/y.txt", "y");
+    r.git(&["-C", "Example", "add", "y.txt"]);
+    r.git(&["-C", "Example", "commit", "-q", "-m", "Side y"]);
+    r.git(&["-C", "Example", "checkout", "-q", "main"]);
+    r.git(&["-C", "Example", "merge", "-q", "--no-commit", "-s", "ours", "side"]);
+    assert!(err(&r).contains("merge in progress"));
+
+    let r = Repos::new();
+    done_feature(&r);
+    r.write("Example/code.txt", "");
+    r.git(&["-C", "Example", "add", "code.txt"]);
+    assert!(err(&r).contains("Example has uncommitted changes"));
+
+    let r = Repos::new();
+    done_feature(&r);
+    r.git(&["-C", "Example", "checkout", "-q", "-b", "other"]);
+    assert!(err(&r).contains("is not on main"));
+    assert!(merge_feature(r.path(), "Example", "missing").unwrap_err().contains("feature not found"));
+}
+
+#[test]
+fn a_conflict_leaves_main_clean_on_its_old_commit() {
+    git_env();
+    let r = Repos::new();
+    done_feature(&r);
+    r.write("Example-f/x.txt", "feature");
+    r.git(&["-C", "Example-f", "add", "-A"]);
+    r.git(&["-C", "Example-f", "commit", "-q", "-m", "Feature x"]);
+    r.write("Example/x.txt", "main");
+    r.git(&["-C", "Example", "add", "x.txt"]);
+    r.git(&["-C", "Example", "commit", "-q", "-m", "Main x"]);
+    let head = git_out(&r.path().join("Example"), &["rev-parse", "HEAD"]);
+
+    assert!(merge_feature(r.path(), "Example", "f").unwrap_err().contains("CONFLICT"));
+    let main = r.path().join("Example");
+    assert_eq!(git_out(&main, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git_out(&main, &["status", "--porcelain", "--untracked-files=no"]), "");
+    assert!(r.path().join("Example-f").exists());
 }

@@ -403,6 +403,42 @@ test('Instructions saves the CLAUDE.md block and replaces it in all open feature
   assert.equal(config.instructions, '## Custom\n');
 });
 
+test('Merge is disabled while a phase is not done', async () => {
+  write('Created-first/backlog/first/10-a.md', phase('todo', 'A'));
+  await until(`return document.querySelectorAll('.column.todo .card').length === 1`);
+  assert.equal(await run(`return document.getElementById('merge-feature').disabled`), true);
+  assert.equal(await run(`return document.getElementById('merge-feature').title`), 'All phases must be Done');
+});
+
+const confirmMerge = async () => {
+  await run(`document.getElementById('merge-feature').click()`);
+  await until(`return document.getElementById('create').open`);
+  assert.match(await run(`return document.querySelector('#create p').textContent`), /^Merge first into main and remove .*Created-first\?$/);
+  await run(`document.querySelector('#create button[type=submit]').click()`);
+};
+
+test('Merge of a worktree with uncommitted changes shows the error and keeps the feature', async () => {
+  write('Created-first/backlog/first/10-a.md', phase('done', 'A'));
+  await until(`return document.getElementById('merge-feature').disabled === false`);
+  await confirmMerge();
+  const error = await until(`const e = document.querySelector('#create .form-error'); return !e.hidden && e.textContent`);
+  assert.match(error, /Created-first has uncommitted changes/);
+  await run(`document.getElementById('create').close()`);
+  assert.equal(await run('return location.hash'), '#/projects/Created/features/first');
+  assert.ok(existsSync(join(repos, 'Created-first')));
+});
+
+test('Merge merges into main, removes the worktree and opens the archive', async () => {
+  git('-C', 'Created-first', 'add', '-A');
+  git('-C', 'Created-first', 'commit', '-q', '-m', 'First');
+  await confirmMerge();
+  await until(`return location.hash === '#/projects/Created/archive' && document.querySelector('.archived')`);
+  assert.equal(await run(`return document.getElementById('create').open`), false);
+  assert.deepEqual(await run(`return [...document.querySelectorAll('.archived summary strong')].map(s => s.textContent)`), ['first']);
+  assert.ok(!existsSync(join(repos, 'Created-first')));
+  assert.equal(git('-C', 'Created', 'log', '-1', '--format=%s').trim(), 'First');
+});
+
 // Types into the focused element with real key events. Each item is a key string, or an array of keys held together.
 const type = (...keys) => wd('POST', `/session/${session}/actions`, { actions: [{ type: 'key', id: 'keyboard', actions:
   keys.flatMap(k => (Array.isArray(k) ? [...k.map(value => ({ type: 'keyDown', value })), ...k.toReversed().map(value => ({ type: 'keyUp', value }))]

@@ -315,6 +315,60 @@ async function openInstructions() {
   dialog.showModal();
 }
 
+// Why the feature cannot be merged yet, or null. The backend checks the same.
+function mergeBlocker(feature) {
+  if (!feature.phases.length) return 'The feature has no phases yet';
+  if (feature.error || feature.phases.some(p => p.error)) return 'Fix the errors first';
+  if (feature.phases.some(p => p.status !== 'done')) return 'All phases must be Done';
+  return null;
+}
+
+function openMerge() {
+  const { project, feature } = state;
+  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const submit = h('button', { type: 'submit', class: 'primary' }, 'Merge');
+  const dialog = $('create');
+
+  async function merge(e) {
+    e.preventDefault();
+    error.hidden = true;
+    submit.disabled = true;
+    // Escape closes the dialog but keeps the form in it.
+    const shown = () => form.isConnected && dialog.open;
+    // The backend killed the feature's terminal process once the merge was in. Not disposed: its last output may still come.
+    const forgetTerminal = () => {
+      const key = featureKey(project.name, feature.name);
+      terminals.delete(key);
+      terminalShown.delete(key);
+    };
+    try {
+      await api.mergeFeature(project.name, feature.name);
+      forgetTerminal();
+      if (!shown()) return load();
+      dialog.close();
+      go(archiveHash(project.name));
+    } catch (err) {
+      if (message(err).startsWith('merged, but')) forgetTerminal();
+      if (!shown()) return showError(message(err));
+      // Git's stderr, for example uncommitted changes or a conflict.
+      error.textContent = message(err);
+      error.hidden = false;
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  const form = h('form', { class: 'create merge', onsubmit: merge },
+    h('h2', {}, `Merge ${feature.name}`),
+    h('p', {}, `Merge ${feature.name} into main and remove `, h('code', { class: 'path' }, feature.path), '?'),
+    error,
+    h('div', { class: 'actions' },
+      h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'),
+      submit));
+  dialog.replaceChildren(form);
+  dialog.showModal();
+}
+
 // --- Render ---
 
 let projectOptionsKey = '';
@@ -412,7 +466,9 @@ function renderBoard() {
         h('button', { type: 'button', id: 'show-terminal', class: terminal ? 'selected' : '', onclick: () => showTerminal(true) }, 'Terminal'))),
     h('code', {}, feature.path),
     !terminal && feature.description && markdown(feature.description),
-    !terminal && h('button', { type: 'button', id: 'edit-description', onclick: openEditDescription }, 'Edit description'));
+    !terminal && h('div', { class: 'feature-actions' },
+      h('button', { type: 'button', id: 'edit-description', onclick: openEditDescription }, 'Edit description'),
+      h('button', { type: 'button', id: 'merge-feature', onclick: openMerge, disabled: !!mergeBlocker(feature), title: mergeBlocker(feature) ?? '' }, 'Merge')));
   if (terminal) {
     const t = terminalFor(project.name, feature.name);
     queueMicrotask(() => attachTerminal(project.name, feature.name));

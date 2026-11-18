@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{add_instructions, valid_name, write_atomic};
+use crate::{Status, add_instructions, scan_project, valid_name, write_atomic};
 
 /// The `git` binary. An app started from Finder, the Dock or the Start menu does not get the shell's `PATH`,
 /// so the usual install folders are tried after it.
@@ -16,8 +16,8 @@ pub fn find_git() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Runs git without a shell, so the user's git config applies. The error is git's stderr.
-fn git(dir: &Path, args: &[&str]) -> Result<(), String> {
+/// Runs git without a shell, so the user's git config applies. Returns the trimmed stdout; the error is git's stderr and stdout.
+fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let bin = find_git().ok_or("git not found in PATH, /opt/homebrew/bin, /usr/local/bin or /usr/bin")?;
     let mut cmd = Command::new(bin);
     cmd.arg("-C").arg(dir).args(args);
@@ -28,10 +28,15 @@ fn git(dir: &Path, args: &[&str]) -> Result<(), String> {
     }
     let out = cmd.output().map_err(|e| format!("git: {e}"))?;
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if err.is_empty() { format!("git {} failed", args.join(" ")) } else { err });
+        // A merge conflict is reported on stdout.
+        let err: Vec<String> = [&out.stderr, &out.stdout]
+            .map(|b| String::from_utf8_lossy(b).trim().to_string())
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect();
+        return Err(if err.is_empty() { format!("git {} failed", args.join(" ")) } else { err.join("\n") });
     }
-    Ok(())
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// `git init -b main <repos>/<name>`, `backlog/meta.md` and the empty initial commit.
@@ -51,7 +56,7 @@ pub fn create_project(repos: &Path, name: &str, description: &str) -> Result<Pat
         let backlog = root.join("backlog");
         fs::create_dir(&backlog).map_err(|e| e.to_string())?;
         write_atomic(&backlog.join("meta.md"), description.as_bytes()).map_err(|e| e.to_string())?;
-        git(&root, &["commit", "-q", "--allow-empty", "-m", &format!("Initialize {name}")])
+        git(&root, &["commit", "-q", "--allow-empty", "-m", &format!("Initialize {name}")]).map(drop)
     })();
     if let Err(e) = result {
         let _ = fs::remove_dir_all(&root);
@@ -62,18 +67,9 @@ pub fn create_project(repos: &Path, name: &str, description: &str) -> Result<Pat
 
 /// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md`, and the `instructions` in `CLAUDE.md`. Git refuses an existing branch.
 pub fn create_feature(repos: &Path, project: &str, name: &str, description: &str, instructions: &str) -> Result<PathBuf, String> {
-    if !valid_name(project) {
-        return Err(format!("invalid project name: {project}"));
-    }
-    if !valid_name(name) {
-        return Err(format!("invalid feature name: {name}"));
-    }
+    let root = project_root(repos, project, name)?;
     if description.trim().is_empty() {
         return Err("a feature needs a description".to_string());
-    }
-    let root = repos.join(project);
-    if !root.join(".git").is_dir() || !root.join("backlog").join("meta.md").is_file() {
-        return Err(format!("project not found: {project}"));
     }
     if root.join("backlog").join(name).exists() {
         return Err(format!("feature already merged: {name}"));
@@ -92,4 +88,72 @@ pub fn create_feature(repos: &Path, project: &str, name: &str, description: &str
         eprintln!("adding instructions: {e}");
     }
     Ok(worktree)
+}
+
+/// `<repos>/<project>` after checking both names and that the project exists.
+fn project_root(repos: &Path, project: &str, name: &str) -> Result<PathBuf, String> {
+    if !valid_name(project) {
+        return Err(format!("invalid project name: {project}"));
+    }
+    if !valid_name(name) {
+        return Err(format!("invalid feature name: {name}"));
+    }
+    let root = repos.join(project);
+    if !root.join(".git").is_dir() || !root.join("backlog").join("meta.md").is_file() {
+        return Err(format!("project not found: {project}"));
+    }
+    Ok(root)
+}
+
+/// `git -C <repos>/<project> merge --no-edit <name>`, once every phase is `done` and both worktrees are clean.
+/// A failed merge is aborted, so main stays on its old commit.
+pub fn merge_feature(repos: &Path, project: &str, name: &str) -> Result<(), String> {
+    let root = project_root(repos, project, name)?;
+    let p = scan_project(repos, project)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("project not found: {project}"))?;
+    if p.archive.iter().any(|f| f.name == name) {
+        return Err(format!("feature already merged: {name}"));
+    }
+    let f = p.features.iter().find(|f| f.name == name).ok_or_else(|| format!("feature not found: {name}"))?;
+    if let Some(e) = &f.error {
+        return Err(e.clone());
+    }
+    if f.phases.is_empty() {
+        return Err("the feature has no phases".to_string());
+    }
+    if let Some(ph) = f.phases.iter().find(|ph| ph.error.is_some() || ph.status != Status::Done) {
+        return Err(format!("phase not done: {}", ph.file));
+    }
+    // A detached HEAD fails symbolic-ref: also not on main.
+    if git(&root, &["symbolic-ref", "--short", "HEAD"]).unwrap_or_default() != "main" {
+        return Err(format!("{} is not on main", root.display()));
+    }
+    if !git(&root, &["status", "--porcelain", "--untracked-files=no"])?.is_empty() {
+        return Err(format!("{} has uncommitted changes", root.display()));
+    }
+    // The aborts below must not throw away a merge the user has in progress.
+    if git(&root, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_ok() {
+        return Err(format!("{} has a merge in progress", root.display()));
+    }
+    // The checks above read this worktree, so it must hold the branch that is merged.
+    if git(&f.path, &["symbolic-ref", "--short", "HEAD"]).unwrap_or_default() != name {
+        return Err(format!("{} is not on {name}", f.path.display()));
+    }
+    if !git(&f.path, &["status", "--porcelain", "--untracked-files=all"])?.is_empty() {
+        return Err(format!("{} has uncommitted changes", f.path.display()));
+    }
+    git(&root, &["merge", "-q", "--no-edit", name]).map(drop).inspect_err(|_| {
+        let _ = git(&root, &["merge", "--abort"]);
+    })
+}
+
+/// `git worktree remove <repos>/<project>-<name>`, without `--force`. Called after `merge_feature`.
+pub fn remove_feature(repos: &Path, project: &str, name: &str) -> Result<(), String> {
+    let root = project_root(repos, project, name)?;
+    let worktree = repos.join(format!("{project}-{name}"));
+    let path = worktree.to_str().ok_or("repos folder path is not UTF-8")?;
+    git(&root, &["worktree", "remove", path])
+        .map(drop)
+        .map_err(|e| format!("merged, but the worktree was not removed: {e}\nRemove it with git worktree remove."))
 }
