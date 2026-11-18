@@ -301,6 +301,59 @@ test('a card whose description starts with a code block shows its first 3 lines'
   assert.ok(height <= 3 * lineHeight + 1, `height ${height}, line ${lineHeight}`);
 });
 
+const readConfig = () => JSON.parse(readFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), 'utf8'));
+// Waits for the view the app saves in the background.
+async function untilConfig(check) {
+  for (let i = 0; i < 100; i++) {
+    if (check(readConfig())) return;
+    await new Promise(r => setTimeout(r, 100));
+  }
+  assert.fail(`config.json never matched: ${JSON.stringify(readConfig())}`);
+}
+const featureShown = title => until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === arguments[0]`, title);
+
+test('a project opens on its last shown feature', async () => {
+  await navigate('#/projects/Example/features/new-feature');
+  await featureShown('New feature');
+  await navigate('#/projects/Example/features/broken');
+  await featureShown('Broken');
+  await navigate('#/projects/Example');
+  await until(`return location.hash === '#/projects/Example/features/broken'`);
+  await untilConfig(c => c.views?.Example?.feature === 'broken');
+});
+
+test('a feature reopens its open phase when it gets focus again, and not once closed', async () => {
+  await navigate('#/projects/Example/features/new-feature');
+  await featureShown('New feature');
+  await run(`document.querySelector('.column.inprogress .card').click()`);
+  await until(`return document.querySelector('.board-view.open .detail h3')?.firstChild.textContent === 'Backend'`);
+  await navigate('#/projects/Example/features/broken');
+  await featureShown('Broken');
+  await untilConfig(c => c.views?.Example?.phases?.['new-feature'] === '20-backend.md');
+  await navigate('#/projects/Example/features/new-feature');
+  await until(`return document.querySelector('.board-view.open .detail h3')?.firstChild.textContent === 'Backend'`);
+  await run(`document.querySelector('.back').click()`);
+  await until(`return !document.querySelector('.board-view.open')`);
+  await navigate('#/projects/Example/features/broken');
+  await featureShown('Broken');
+  await untilConfig(c => c.views?.Example?.phases === undefined);
+  await navigate('#/projects/Example/features/new-feature');
+  await featureShown('New feature');
+  assert.equal(await run(`return document.querySelector('.board-view.open')`), null);
+});
+
+test('the app starts on the last shown project', async () => {
+  await navigate('#/projects/Other');
+  await until(`return document.getElementById('project-select').value === 'Other'`);
+  // A start: the page without a hash.
+  await run(`history.replaceState(null, '', location.pathname)`);
+  await reload();
+  await until(`return location.hash === '#/projects/Other' && document.getElementById('project-select').value === 'Other'`);
+  await untilConfig(c => c.last_project === 'Other');
+  await navigate('#/projects/Example/features/new-feature');
+  await featureShown('New feature');
+});
+
 const sidebarTab = name => run(`[...document.querySelectorAll('.sidebar-tabs a')].find(a => a.textContent === arguments[0]).click()`, name);
 const sidebarFeatures = () => run(`return [...document.querySelectorAll('.features strong')].map(s => s.firstChild.textContent)`);
 
@@ -339,7 +392,13 @@ test('a project without features shows an empty board', async () => {
   assert.equal(await run(`return document.getElementById('project-select').value`), 'Other');
 });
 
-test('an unknown project in the hash falls back to the first project', async () => {
+test('an unknown project in the hash falls back to the last shown project', async () => {
+  await navigate('#/projects/Other');
+  await until(`return document.getElementById('project-select').value === 'Other'`);
+  await navigate('#/projects/Missing/archive');
+  await until(`return location.hash === '#/projects/Other/archive'`);
+  await navigate('#/projects/Example/archive');
+  await until(`return location.hash === '#/projects/Example/archive/old-feature'`);
   await navigate('#/projects/Missing/archive');
   await until(`return location.hash === '#/projects/Example/archive/old-feature'`);
 });
@@ -490,12 +549,22 @@ test('Merge merges into main, removes the worktree and opens the archive', async
   write('Created/backlog/a-older/meta.md', 'Older');
   git('-C', 'Created-first', 'add', '-A');
   git('-C', 'Created-first', 'commit', '-q', '-m', 'First');
+  // Its saved view, cleared once it is in the archive.
+  await until(`return location.hash === '#/projects/Created/features/first'`);
+  const config = readConfig();
+  assert.equal(config.views.Created.feature, 'first');
+  config.views.Created.phases = { first: '10-a.md' };
+  writeFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), JSON.stringify(config));
   await confirmMerge();
   await until(`return location.hash === '#/projects/Created/archive/first' && document.querySelector('.board-view.single')`);
   assert.equal(await run(`return document.getElementById('create').open`), false);
   assert.deepEqual(await sidebarFeatures(), ['A older', 'First']);
   assert.ok(!existsSync(join(repos, 'Created-first')));
   assert.equal(git('-C', 'Created', 'log', '-1', '--format=%s').trim(), 'First');
+  // Back on the Backlog tab, the other open feature: the merged one's feature and phase are gone.
+  await sidebarTab('Backlog');
+  await until(`return location.hash === '#/projects/Created/features/my-new-feature'`);
+  await untilConfig(c => c.views?.Created?.feature === 'my-new-feature' && c.views.Created.phases === undefined);
 });
 
 // Types into the focused element with real key events. Each item is a key string, or an array of keys held together.

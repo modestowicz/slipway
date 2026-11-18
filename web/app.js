@@ -139,7 +139,7 @@ async function load() {
     const next = { repoDir: await api.getRepoDir(), projects: [], project: null, tab: archive ? 'archive' : 'board', features: [], feature: null, archive: [] };
     if (next.repoDir) {
       next.projects = await api.listProjects();
-      next.project = next.projects.find(p => p.name === pname) ?? next.projects[0] ?? null;
+      next.project = next.projects.find(p => p.name === pname) ?? next.projects.find(p => p.last) ?? next.projects[0] ?? null;
     }
     let hash = '';
     if (next.project && next.tab === 'archive') {
@@ -149,21 +149,47 @@ async function load() {
     } else if (next.project) {
       next.features = await api.listFeatures(next.project.name);
       // A feature name from the hash counts only in the project it was linked from.
-      const summary = (next.project.name === pname && next.features.find(f => f.name === fname)) || next.features[0];
+      const summary = (next.project.name === pname && next.features.find(f => f.name === fname))
+        || next.features.find(f => f.name === next.project.last_feature) || next.features[0];
       next.feature = summary ? await api.getFeature(next.project.name, summary.name) : null;
       hash = next.feature ? featureHash(next.project.name, next.feature.name) : projectHash(next.project.name);
     }
     if (seq !== loadSeq) return; // a newer load started meanwhile
     if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
+    if (next.project && !next.project.last) saveView(api.setLastProject(next.project.name));
+    if (next.tab === 'board' && next.feature && next.feature.name !== next.project.last_feature) {
+      saveView(api.setLastFeature(next.project.name, next.feature.name));
+    }
     // Skip the re-render when nothing changed, so a refresh does not reset text selection or scroll.
-    const key = JSON.stringify(next);
+    // The saved view is left out: saving it changes nothing on screen.
+    const key = JSON.stringify(next, (k, v) => (['last', 'last_feature', 'open_phase'].includes(k) ? undefined : v));
     if (key === loadedKey) return;
     loadedKey = key;
+    const focused = state.project && state.feature && phaseKey();
     Object.assign(state, next);
+    // A feature that gets focus on the Backlog tab reopens its saved phase; a refresh keeps the panel as it is.
+    if (state.tab === 'board' && state.feature && phaseKey() !== focused) {
+      // A save from this session may not be in the config yet.
+      const file = savedPhases.has(phaseKey()) ? savedPhases.get(phaseKey()) : state.feature.open_phase;
+      openPhase = file ? { key: phaseKey(), file } : null;
+    }
     render();
   } catch (err) {
     showError(`Load failed: ${message(err)}`);
   }
+}
+
+// The view is saved in the background: a failure shows, but does not stop the app.
+const saveView = promise => promise.catch(err => showError(`Saving the view failed: ${message(err)}`));
+
+// `phaseKey()` to the open phase saved in this session, null when closed.
+const savedPhases = new Map();
+
+// Saves the open feature's open phase (null: closed). The Archive tab saves nothing.
+function savePhase(file) {
+  if (state.tab !== 'board') return;
+  savedPhases.set(phaseKey(), file);
+  saveView(api.setOpenPhase(state.project.name, state.feature.name, file));
 }
 
 async function pickRepoDir() {
@@ -501,7 +527,10 @@ function renderBoard() {
   }
   const phase = openPhase?.key === phaseKey() && feature.phases.find(p => p.file === openPhase.file);
   // Its file is gone: forget it, so the panel does not reopen if the file comes back.
-  if (openPhase?.key === phaseKey() && !phase) openPhase = null;
+  if (openPhase?.key === phaseKey() && !phase) {
+    openPhase = null;
+    savePhase(null);
+  }
   // The panel grows from the column of the open phase.
   const at = phase ? columns().indexOf(columnOf(phase)) : 0;
   return [
@@ -520,6 +549,7 @@ const phaseKey = () => `${state.tab}:${featureKey(state.project.name, state.feat
 
 function showPhase(file) {
   openPhase = { key: phaseKey(), file };
+  savePhase(file);
   render();
   // Built open: restart from closed so the panel slides in.
   const view = document.querySelector('.board-view');
@@ -534,6 +564,7 @@ function showPhase(file) {
 function hidePhase() {
   const file = openPhase.file;
   openPhase = null;
+  savePhase(null);
   const view = document.querySelector('.board-view');
   setColumnHeight(view);
   view.classList.remove('open');
