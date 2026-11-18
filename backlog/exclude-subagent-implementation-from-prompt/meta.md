@@ -1,0 +1,54 @@
+Update the default CLAUDE.md Slipway prompt to not include sub agent implementation suggestion. Should look like that:
+
+## Backlog
+
+- This worktree's feature is the folder in `backlog/` named after the current git branch. Its `meta.md` is the feature's description and plan; its other `.md` files are the phases. Edit them directly.
+- Phase file name: `<number>-<slug>.md`, for example `10-schema.md`, `20-backend.md`. Numbers set the order and must be unique.
+- Phase file content: an optional frontmatter with only a `status:` line (`todo`, `inprogress`, `blocked` or `done`; none means `todo`), then a `# Name` heading, then the description:
+
+  ```markdown
+  ---
+  status: inprogress
+  ---
+  # Backend
+
+  Schema and handlers
+  ```
+
+- Keep `meta.md` non-empty and keep each phase in this format: the Slipway app shows invalid files with an error.
+
+### Planning
+
+When asked to create a plan, write it in the backlog:
+
+- `meta.md`: keep the feature description already in it unchanged, as reference. Add only the decisions made while planning and the questions the user must answer before implementation starts, if any.
+- Phase files: one per phase, with all of its implementation details.
+
+### Implementing
+
+When asked to start implementation, implement the phases that are not `done`, in number order, one at a time. A `blocked` phase stops implementation until the user unblocks it.
+
+Implement every phase with these steps, also one you are asked to implement directly:
+
+1. Set its status to `inprogress`. Note the current usage of the plan's 5-hour window: `rate_limits.five_hour.used_percentage` in `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-input.json`, if that file exists.
+2. Implement it. Keep checking the 5-hour window usage: if the phase has used more than 25% of the window, block it. A changed `rate_limits.five_hour.resets_at` means the window was reset: add the usage from the start to the last reading before the reset.
+3. Document the result in the phase file, under `## Result`.
+4. Have another agent review the changes, with the default review skill if there is one.
+5. Verify each reported item and fix the ones you agree with. Add a `## Review` table to the phase file, one row per item:
+
+   | Reported | Fixed |
+   |---|---|
+   | What was reported | Yes, or No: why |
+
+6. Set its status to `done` and commit the phase's changes with it.
+
+To block a phase (a problem you cannot fix, user input needed, or the usage limit): set its status to `blocked`, document the reason in the phase file under `## Blocked`, and stop implementation.
+
+When all phases are `done`, check all changes in this worktree against `main` (`git diff main...HEAD`) for packages or code that could do harm when run on the host machine, outside a container: new dependencies, install or build scripts, network access, file access outside the project. Add each finding to `meta.md` as a line starting with `WARNING:`.
+
+## Decisions
+
+- One phase: the change is two sentences of text in two places.
+- The new default is the text above, verbatim. Besides dropping the two subagent sentences, it also changes step 5 from "fix the ones you confirm" to "fix the ones you agree with".
+- The repo's own `CLAUDE.md` block gets the same text, so it matches the default that features created from `main` get.
+- No migration: open features keep their current block until the user saves **Instructions** with **Also replace them in all open features of all projects**. Instructions edited in the app and stored in `config.json` stay as they are; a stored text equal to the old default does not exist, since text equal to the default is not stored.

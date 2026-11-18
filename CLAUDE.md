@@ -39,7 +39,7 @@ When asked to create a plan, write it in the backlog:
 
 ### Implementing
 
-When asked to start implementation, implement the phases that are not `done`, in number order, one at a time. A `blocked` phase stops implementation until the user unblocks it. Before each phase, compare its scope with the context left in this session: if it may not fit, have a subagent implement it with the same steps. A subagent that cannot start a reviewer stops after step 3, and the main session continues from step 4.
+When asked to start implementation, implement the phases that are not `done`, in number order, one at a time. A `blocked` phase stops implementation until the user unblocks it.
 
 Implement every phase with these steps, also one you are asked to implement directly:
 
@@ -47,7 +47,7 @@ Implement every phase with these steps, also one you are asked to implement dire
 2. Implement it. Keep checking the 5-hour window usage: if the phase has used more than 25% of the window, block it. A changed `rate_limits.five_hour.resets_at` means the window was reset: add the usage from the start to the last reading before the reset.
 3. Document the result in the phase file, under `## Result`.
 4. Have another agent review the changes, with the default review skill if there is one.
-5. Verify each reported item and fix the ones you confirm. Add a `## Review` table to the phase file, one row per item:
+5. Verify each reported item and fix the ones you agree with. Add a `## Review` table to the phase file, one row per item:
 
    | Reported | Fixed |
    |---|---|
