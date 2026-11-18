@@ -32,6 +32,28 @@ struct Config {
     /// The `CLAUDE.md` backlog instructions, when they differ from the default.
     #[serde(skip_serializing_if = "Option::is_none")]
     instructions: Option<String>,
+    /// The project the app opens on start.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_project: Option<String>,
+    /// Project name to what its Backlog tab last showed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    views: BTreeMap<String, View>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct View {
+    /// The open feature the project opens on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    feature: Option<String>,
+    /// Open feature name to the file of its open phase.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    phases: BTreeMap<String, String>,
+}
+
+impl View {
+    fn is_empty(&self) -> bool {
+        self.feature.is_none() && self.phases.is_empty()
+    }
 }
 
 fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -53,6 +75,21 @@ fn write_config(app: &AppHandle, config: &Config) -> Result<(), String> {
     let file = config_path(app)?;
     fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
     write_atomic(&file, &json).map_err(|e| e.to_string())
+}
+
+/// Serializes config read-modify-writes, so two quick updates do not lose one.
+static CONFIG_LOCK: Mutex<()> = Mutex::new(());
+
+/// Holds the config lock; a panic in another holder does not stop later writes.
+fn config_lock() -> std::sync::MutexGuard<'static, ()> {
+    CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn update_config(app: &AppHandle, f: impl FnOnce(&mut Config)) -> Result<(), String> {
+    let _lock = config_lock();
+    let mut config = read_config(app)?;
+    f(&mut config);
+    write_config(app, &config)
 }
 
 /// The watcher on the repos folder it watches.
@@ -108,10 +145,13 @@ fn set_repo_dir(app: AppHandle, path: PathBuf) -> Result<(), String> {
     if !path.is_absolute() || !path.is_dir() {
         return Err(format!("not an absolute path to a folder: {}", path.display()));
     }
-    // A broken config file is replaced, so picking a folder always recovers.
-    let mut config = read_config(&app).unwrap_or_default();
-    config.repo_dir = Some(path.clone());
-    write_config(&app, &config)?;
+    {
+        let _lock = config_lock();
+        // A broken config file is replaced, so picking a folder always recovers.
+        let mut config = read_config(&app).unwrap_or_default();
+        config.repo_dir = Some(path.clone());
+        write_config(&app, &config)?;
+    }
     watch(&app, &path);
     Ok(())
 }
@@ -119,13 +159,19 @@ fn set_repo_dir(app: AppHandle, path: PathBuf) -> Result<(), String> {
 #[tauri::command(async)]
 fn list_projects(app: AppHandle) -> Result<Vec<Value>, String> {
     let projects = scan(&repo_dir(&app)?).map_err(|e| e.to_string())?;
-    let mut commands = read_config(&app)?.terminal_commands;
+    let mut config = read_config(&app)?;
     Ok(projects
         .into_iter()
         .map(|p| {
             let mut v = json!({"name": p.name, "description": p.description});
-            if let Some(c) = commands.remove(&p.name) {
+            if let Some(c) = config.terminal_commands.remove(&p.name) {
                 v["terminal_command"] = c.into();
+            }
+            if let Some(f) = config.views.get_mut(&p.name).and_then(|v| v.feature.take()) {
+                v["last_feature"] = f.into();
+            }
+            if config.last_project.as_ref() == Some(&p.name) {
+                v["last"] = true.into();
             }
             v
         })
@@ -137,12 +183,46 @@ fn set_terminal_command(app: AppHandle, project: String, command: String) -> Res
     if !valid_name(&project) {
         return Err(format!("invalid project name: {project}"));
     }
-    let mut config = read_config(&app)?;
-    match command.trim() {
-        "" => config.terminal_commands.remove(&project),
-        c => config.terminal_commands.insert(project, c.to_string()),
-    };
-    write_config(&app, &config)
+    update_config(&app, |config| {
+        match command.trim() {
+            "" => config.terminal_commands.remove(&project),
+            c => config.terminal_commands.insert(project, c.to_string()),
+        };
+    })
+}
+
+#[tauri::command(async)]
+fn set_last_project(app: AppHandle, project: String) -> Result<(), String> {
+    if !valid_name(&project) {
+        return Err(format!("invalid project name: {project}"));
+    }
+    update_config(&app, |c| c.last_project = Some(project))
+}
+
+#[tauri::command(async)]
+fn set_last_feature(app: AppHandle, project: String, feature: String) -> Result<(), String> {
+    if !valid_name(&project) || !valid_name(&feature) {
+        return Err(format!("invalid name: {project}/{feature}"));
+    }
+    update_config(&app, |c| c.views.entry(project).or_default().feature = Some(feature))
+}
+
+/// `None` closes the feature's phase.
+#[tauri::command(async)]
+fn set_open_phase(app: AppHandle, project: String, feature: String, phase: Option<String>) -> Result<(), String> {
+    if !valid_name(&project) || !valid_name(&feature) || phase.as_deref().is_some_and(|p| !valid_name(p)) {
+        return Err(format!("invalid name: {project}/{feature}/{}", phase.unwrap_or_default()));
+    }
+    update_config(&app, |c| {
+        let view = c.views.entry(project.clone()).or_default();
+        match phase {
+            Some(p) => view.phases.insert(feature, p),
+            None => view.phases.remove(&feature),
+        };
+        if view.is_empty() {
+            c.views.remove(&project);
+        }
+    })
 }
 
 /// A process in a PTY, one per feature.
@@ -207,7 +287,7 @@ fn terminal_open(
         .terminal_commands
         .remove(project)
         .ok_or_else(|| format!("no terminal command for {project}"))?;
-    let path = get_feature(app.clone(), project.clone(), feature.clone())?.path;
+    let path = find_feature(&app, project, feature)?.path;
 
     let pair = native_pty_system().openpty(pty_size(cols, rows)).map_err(|e| e.to_string())?;
     let mut cmd = shell_command(&command);
@@ -254,6 +334,7 @@ fn terminal_open(
 #[tauri::command(async)]
 fn list_features(app: AppHandle, project: String) -> Result<Vec<Value>, String> {
     let features = self::project(&app, &project)?.features;
+    forget_closed_features(&app, &project, &features);
     Ok(features
         .into_iter()
         .map(|f| {
@@ -267,12 +348,40 @@ fn list_features(app: AppHandle, project: String) -> Result<Vec<Value>, String> 
 }
 
 #[tauri::command(async)]
-fn get_feature(app: AppHandle, project: String, feature: String) -> Result<Feature, String> {
-    self::project(&app, &project)?
+fn get_feature(app: AppHandle, project: String, feature: String) -> Result<Value, String> {
+    let mut v = serde_json::to_value(find_feature(&app, &project, &feature)?).unwrap();
+    let mut views = read_config(&app)?.views;
+    if let Some(p) = views.get_mut(&project).and_then(|v| v.phases.remove(&feature)) {
+        v["open_phase"] = p.into();
+    }
+    Ok(v)
+}
+
+fn find_feature(app: &AppHandle, project: &str, feature: &str) -> Result<Feature, String> {
+    self::project(app, project)?
         .features
         .into_iter()
         .find(|f| f.name == feature)
         .ok_or_else(|| format!("feature not found: {feature}"))
+}
+
+/// Drops the stored view of features that are no longer open: merged into the archive, or removed.
+/// A broken config is left alone, so it does not fail the feature list.
+fn forget_closed_features(app: &AppHandle, project: &str, features: &[Feature]) {
+    let _lock = config_lock();
+    let Ok(mut config) = read_config(app) else { return };
+    let Some(view) = config.views.get_mut(project) else { return };
+    let open = |name: &String| features.iter().any(|f| &f.name == name);
+    let phases = view.phases.len();
+    let dropped = view.feature.take_if(|f| !open(f)).is_some();
+    view.phases.retain(|f, _| open(f));
+    if !dropped && view.phases.len() == phases {
+        return;
+    }
+    if view.is_empty() {
+        config.views.remove(project);
+    }
+    let _ = write_config(app, &config);
 }
 
 #[tauri::command(async)]
@@ -280,7 +389,7 @@ fn set_feature_description(app: AppHandle, project: String, feature: String, des
     if description.trim().is_empty() {
         return Err("a feature needs a description".to_string());
     }
-    let f = get_feature(app.clone(), project, feature.clone())?;
+    let f = find_feature(&app, &project, &feature)?;
     let path = f.path;
     write_atomic(&path.join("backlog").join(&feature).join("meta.md"), meta_text(&f.title, &description).as_bytes())
         .map_err(|e| e.to_string())?;
@@ -338,10 +447,8 @@ fn get_instructions(app: AppHandle) -> Result<String, String> {
 #[tauri::command(async)]
 fn set_instructions(app: AppHandle, text: String, apply: bool) -> Result<Value, String> {
     check_instructions(&text)?;
-    let mut config = read_config(&app)?;
     // Default text is not stored, so a later default reaches it.
-    config.instructions = (text.trim_end() != DEFAULT_INSTRUCTIONS.trim_end()).then(|| text.clone());
-    write_config(&app, &config)?;
+    update_config(&app, |config| config.instructions = (text.trim_end() != DEFAULT_INSTRUCTIONS.trim_end()).then(|| text.clone()))?;
     let (mut updated, mut errors) = (0, Vec::new());
     if apply {
         let projects = repo_dir(&app).and_then(|dir| scan(&dir).map_err(|e| e.to_string()));
@@ -382,6 +489,9 @@ fn main() {
             set_repo_dir,
             list_projects,
             set_terminal_command,
+            set_last_project,
+            set_last_feature,
+            set_open_phase,
             terminal_open,
             terminal_write,
             terminal_resize,
