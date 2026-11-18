@@ -84,7 +84,7 @@ It watches `backlog/` in each folder of the repos folder recursively, a folder w
 Each project can have a terminal command, for example `aicode`, set in the **Terminal** field in the header (empty removes it). In a feature view, the **Terminal** button replaces the board with a terminal (xterm.js) running that command; **Backlog** switches back. The buttons show only for an open feature, when the project has a command.
 
 - The process runs in a PTY in the feature worktree with `TERM=xterm-256color`: on macOS and Linux as `$SHELL -l -i -c '<command>'` (falling back to `/bin/sh`), so your login `PATH` and `.zshrc`/`.bashrc` (aliases, functions, `PATH`) apply; on Windows as `cmd /c <command>` through ConPTY. The command is your own config, so unlike git it runs through a shell on purpose.
-- One process per feature. It keeps running while you look at the backlog or another feature, and the terminal keeps its screen.
+- One process per feature. It keeps running while you look at the backlog or another feature, and the terminal keeps its screen and scroll position.
 - When it exits, the terminal shows the exit code. It stays ended until you click **Terminal**, which starts a new process.
 - All processes are killed when the app quits.
 

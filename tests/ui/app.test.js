@@ -555,6 +555,77 @@ test('exit shows the code, and Terminal starts a new process', async () => {
   await untilScreen('ready', 2);
 });
 
+// Input straight to the PTY, also while the terminal is not shown. cat and the PTY echo print each line twice.
+const writeLines = (from, to) => run(`return window.__TAURI__.core.invoke('terminal_write', { project: 'Example', feature: 'new-feature', data: arguments[0] })`,
+  [...Buffer.from(Array.from({ length: to - from + 1 }, (_, i) => `${from + i}\n`).join(''))]);
+// Once only: the PTY echoes all input lines before cat prints them.
+const untilScreenHas = line => until(`return [...document.querySelectorAll('.terminal .xterm-rows > div')].some(r => r.textContent.trimEnd() === arguments[0])`, line);
+const atBottom = `const v = document.querySelector('.terminal .xterm-viewport');
+  return v.scrollTop > 0 && Math.abs(v.scrollTop + v.clientHeight - v.scrollHeight) <= 1`;
+// The first output line: pwd of the first process.
+const untilTopShown = () => until(`return document.querySelector('.terminal .xterm-rows > div')?.textContent.trimEnd() === arguments[0]`, join(repos, 'Example-new-feature'));
+const scrollTerminal = top => run(`const v = document.querySelector('.terminal .xterm-viewport'); v.scrollTop = arguments[0] ?? v.scrollHeight`, top);
+const awayAndBack = async (whileAway = async () => {}) => {
+  await navigate('#/projects/Example/features/broken');
+  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'Broken'`);
+  await whileAway();
+  await navigate('#/projects/Example/features/new-feature');
+  await until(`return document.querySelector('.terminal')`);
+};
+
+test('switching features and back keeps the terminal scrolled to the bottom, and it scrolls to the top', async () => {
+  await writeLines(1, 200);
+  await untilScreenHas('200');
+  await until(atBottom);
+  await awayAndBack();
+  await until(atBottom);
+  await untilScreenHas('200');
+  await scrollTerminal(0);
+  await untilTopShown();
+});
+
+test('output that comes while another feature is shown is at the bottom on return', async () => {
+  await scrollTerminal();
+  await until(atBottom);
+  // Time for the output to reach the detached terminal.
+  await awayAndBack(() => writeLines(201, 300).then(() => new Promise(r => setTimeout(r, 300))));
+  await untilScreenHas('300');
+  await until(atBottom);
+  await scrollTerminal(0);
+  await untilTopShown();
+});
+
+test('a terminal scrolled up stays there across Backlog and Terminal', async () => {
+  await scrollTerminal(0);
+  await untilTopShown();
+  await run(`document.getElementById('show-backlog').click()`);
+  await until(`return document.querySelector('.board')`);
+  await writeLines(301, 310);
+  await new Promise(r => setTimeout(r, 300));
+  await run(`document.getElementById('show-terminal').click()`);
+  await until(`return document.querySelector('.terminal')`);
+  await untilTopShown();
+  assert.equal(await run(`return document.querySelector('.terminal .xterm-viewport').scrollTop`), 0);
+  await scrollTerminal();
+  await untilScreenHas('310');
+});
+
+test('a terminal scrolled to the middle shows the same lines after switching features and back', async () => {
+  await run(`const v = document.querySelector('.terminal .xterm-viewport'); v.scrollTop = Math.round(v.scrollHeight / 2)`);
+  // Let the scroll reach the rows before reading them.
+  await new Promise(r => setTimeout(r, 300));
+  const rows = `[...document.querySelectorAll('.terminal .xterm-rows > div')].map(r => r.textContent.trimEnd()).join('\\n')`;
+  const before = await run(`return ${rows}`);
+  const scrollTop = `return document.querySelector('.terminal .xterm-viewport').scrollTop`;
+  const top = await run(scrollTop);
+  assert.ok(top > 0);
+  await awayAndBack();
+  // xterm aligns scrollTop to whole rows: within one row of where it was.
+  await until(`${scrollTop.replace('return ', 'return Math.abs(')} - arguments[0]) < 20`, top);
+  await new Promise(r => setTimeout(r, 300));
+  assert.equal(await run(`return ${rows}`), before);
+});
+
 test('Edit description adds the derived name heading to a meta.md without one', async () => {
   await navigate('#/projects/Example/features/new-feature');
   // With a terminal open from the tests above, back to the backlog, where Edit description is.

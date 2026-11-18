@@ -79,11 +79,18 @@ function terminalFor(project, feature) {
 // Called once the terminal's element is in the page. Starts the process if none runs for this feature.
 async function attachTerminal(project, feature) {
   const t = terminalFor(project, feature);
+  const reattached = t.opened;
   if (!t.opened) {
     t.term.open(t.el);
     t.opened = true;
   }
   t.fit.fit();
+  if (reattached) {
+    // The detached element lost its scrollTop and missed output: moving the buffer away and back makes xterm (5.5.0: onScroll syncs the scroll area) sync its viewport again.
+    const { viewportY: y, baseY } = t.term.buffer.active;
+    t.term.scrollToLine(y ? 0 : baseY);
+    t.term.scrollToLine(y);
+  }
   if (t.running || t.exited) return;
   t.running = true;
   t.id = null;
