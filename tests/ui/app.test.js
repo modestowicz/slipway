@@ -151,10 +151,10 @@ test('with a repos folder, shows the first project and its first feature', async
   mkdirSync(join(configHome, 'com.modestowicz.slipway'), { recursive: true });
   writeFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), JSON.stringify({ repo_dir: repos }));
   await reload();
-  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'broken'`);
+  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'Broken'`);
   assert.equal(await run('return location.hash'), '#/projects/Example/features/broken');
   assert.deepEqual(await run(`return [...document.querySelectorAll('#project-select option')].map(o => o.value)`), ['Example', 'Other']);
-  assert.deepEqual(await run(`return [...document.querySelectorAll('.features strong')].map(s => s.firstChild.textContent)`), ['broken', 'new-feature']);
+  assert.deepEqual(await run(`return [...document.querySelectorAll('.features strong')].map(s => s.firstChild.textContent)`), ['Broken', 'New feature']);
 });
 
 test('the logo is at the left end of the title bar, its top 3px above the window button icons', async () => {
@@ -181,7 +181,7 @@ test('an invalid feature shows an error icon with the error', async () => {
 
 test('board puts phases in their status columns and invalid ones in Blocked', async () => {
   await navigate('#/projects/Example/features/new-feature');
-  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'new-feature'`);
+  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'New feature'`);
   assert.deepEqual(await board(), { todo: ['UI'], inprogress: ['Backend'], blocked: ['Bad'], done: ['Schema'] });
   assert.match(await run(`return document.querySelector('.column.blocked .error-icon').title`), /weird/);
   assert.equal(await run(`return document.querySelectorAll('.column:not(.blocked) .error-icon').length`), 0);
@@ -307,11 +307,11 @@ const sidebarFeatures = () => run(`return [...document.querySelectorAll('.featur
 test('the Archive sidebar tab lists merged features and shows one in a read-only Done column', async () => {
   await sidebarTab('Archive');
   await until(`return location.hash === '#/projects/Example/archive/old-feature' && document.querySelector('.board-view.single')`);
-  assert.deepEqual(await sidebarFeatures(), ['old-feature']);
+  assert.deepEqual(await sidebarFeatures(), ['Old feature']);
   assert.equal(await run(`return document.querySelector('.features small').textContent`), '2 phases');
   // Second is `todo` in its file: a merged feature's phases are all Done.
   assert.deepEqual(await board(), { done: ['First', 'Second'] });
-  assert.equal(await run(`return document.querySelector('.feature-head h2').firstChild.textContent`), 'old-feature');
+  assert.equal(await run(`return document.querySelector('.feature-head h2').firstChild.textContent`), 'Old feature');
   assert.deepEqual(await run(`return ['edit-description', 'merge-feature', 'new-feature', 'show-terminal'].filter(id => document.getElementById(id))`), []);
   assert.equal(await run(`return document.getElementById('sidebar').hidden`), false);
 });
@@ -329,7 +329,7 @@ test('an unknown archived feature falls back to the first one, and Backlog goes 
   await until(`return location.hash === '#/projects/Example/archive/old-feature'`);
   await sidebarTab('Backlog');
   await until(`return location.hash.startsWith('#/projects/Example/features/') && document.getElementById('new-feature')`);
-  assert.ok((await sidebarFeatures()).includes('new-feature'));
+  assert.ok((await sidebarFeatures()).includes('New feature'));
   assert.equal(await run(`return document.querySelectorAll('.column').length`), 4);
 });
 
@@ -385,15 +385,49 @@ test('the project form shows the error and stays open when the folder exists', a
   await run(`document.getElementById('create').close()`);
 });
 
+// Types into the create form's name field and returns the shown worktree path.
+const typeName = name => run(`const f = document.querySelector('#create form');
+  f.name.value = arguments[0];
+  f.name.dispatchEvent(new Event('input'));
+  return document.querySelector('#create .path').textContent`, name);
+
+test('the feature form derives the worktree from the name and refuses a name without letters or digits', async () => {
+  await run(`document.getElementById('new-feature').click()`);
+  await until(`return document.getElementById('create').open`);
+  assert.equal(await typeName('My new'), join(repos, 'Created-my-new'));
+  assert.equal(await typeName('My new Feature!'), join(repos, 'Created-my-new-feature'));
+  assert.equal(await typeName('Café crème'), join(repos, 'Created-cafe-creme'));
+  assert.equal(await typeName('Zażółć gęślą Straße'), join(repos, 'Created-zazolc-gesla-strasse'));
+  assert.equal(await typeName('!!!'), join(repos, 'Created-<name>'));
+  await submitCreate('!!!', 'Plan');
+  assert.equal(await run(`const e = document.querySelector('#create .form-error'); return !e.hidden && e.textContent`), 'The name needs a Latin letter or digit.');
+  assert.equal(await run(`return document.getElementById('create').open`), true);
+  await typeName('!!!x');
+  assert.equal(await run(`return document.querySelector('#create .form-error').hidden`), true);
+  assert.equal(git('-C', 'Created', 'worktree', 'list').trim().split('\n').length, 1);
+
+  // Real key presses: the field stops at 100 characters.
+  const input = await wd('POST', `/session/${session}/element`, { using: 'css selector', value: '#create input[name=name]' });
+  await run(`document.querySelector('#create input[name=name]').value = ''`);
+  await wd('POST', `/session/${session}/element/${Object.values(input)[0]}/value`, { text: 'a'.repeat(101) });
+  assert.equal(await run(`return document.querySelector('#create input[name=name]').value.length`), 100);
+
+  await submitCreate('My new\tFeature! ', 'Plan');
+  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'My new Feature!'`);
+  assert.equal(await run('return location.hash'), '#/projects/Created/features/my-new-feature');
+  assert.deepEqual(await sidebarFeatures(), ['My new Feature!']);
+  assert.equal(readFileSync(join(repos, 'Created-my-new-feature/backlog/my-new-feature/meta.md'), 'utf8'), '# My new Feature!\n\nPlan');
+});
+
 test('the feature form shows the worktree path and creates a worktree on the board', async () => {
   await run(`document.getElementById('new-feature').click()`);
   await until(`return document.getElementById('create').open`);
-  await run(`const f = document.querySelector('#create form'); f.name.value = 'first'; f.name.dispatchEvent(new Event('input'))`);
-  assert.equal(await run(`return document.querySelector('#create .path').textContent`), join(repos, 'Created-first'));
-  await submitCreate('first', 'First plan');
-  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'first'`);
+  assert.equal(await typeName('First'), join(repos, 'Created-first'));
+  await submitCreate('First', 'First plan');
+  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'First'`);
   assert.equal(await run('return location.hash'), '#/projects/Created/features/first');
   assert.equal(await run(`return document.querySelector('.feature-head p').textContent`), 'First plan');
+  assert.deepEqual(await sidebarFeatures(), ['First', 'My new Feature!']);
   assert.ok(existsSync(join(repos, 'Created-first/.git')));
   assert.equal(git('-C', 'Created-first', 'branch', '--show-current').trim(), 'first');
 });
@@ -405,7 +439,7 @@ test('Edit description rewrites the feature meta.md', async () => {
   await run(`const f = document.querySelector('#create form'); f.description.value = 'Second plan'; f.querySelector('button[type=submit]').click()`);
   await until(`return document.querySelector('.feature-head p').textContent === 'Second plan'`);
   assert.equal(await run(`return document.getElementById('create').open`), false);
-  assert.equal(readFileSync(join(repos, 'Created-first/backlog/first/meta.md'), 'utf8'), '# first\n\nSecond plan');
+  assert.equal(readFileSync(join(repos, 'Created-first/backlog/first/meta.md'), 'utf8'), '# First\n\nSecond plan');
 });
 
 test('Instructions saves the CLAUDE.md block and replaces it in all open features', async () => {
@@ -436,7 +470,7 @@ test('Merge is disabled while a phase is not done', async () => {
 const confirmMerge = async () => {
   await run(`document.getElementById('merge-feature').click()`);
   await until(`return document.getElementById('create').open`);
-  assert.match(await run(`return document.querySelector('#create p').textContent`), /^Merge first into main and remove .*Created-first\?$/);
+  assert.match(await run(`return document.querySelector('#create p').textContent`), /^Merge First into main and remove .*Created-first\?$/);
   await run(`document.querySelector('#create button[type=submit]').click()`);
 };
 
@@ -459,7 +493,7 @@ test('Merge merges into main, removes the worktree and opens the archive', async
   await confirmMerge();
   await until(`return location.hash === '#/projects/Created/archive/first' && document.querySelector('.board-view.single')`);
   assert.equal(await run(`return document.getElementById('create').open`), false);
-  assert.deepEqual(await sidebarFeatures(), ['a-older', 'first']);
+  assert.deepEqual(await sidebarFeatures(), ['A older', 'First']);
   assert.ok(!existsSync(join(repos, 'Created-first')));
   assert.equal(git('-C', 'Created', 'log', '-1', '--format=%s').trim(), 'First');
 });
@@ -478,7 +512,7 @@ const untilScreen = (line, count = 1) => until(`return [...document.querySelecto
 
 test('the header field saves the terminal command and shows the Terminal button', async () => {
   await navigate('#/projects/Example/features/new-feature');
-  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'new-feature'`);
+  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'New feature'`);
   assert.equal(await run(`return document.getElementById('show-terminal')`), null);
   await run(`const c = document.getElementById('terminal-command');
     c.value = 'pwd; echo ready; cat; exit 3';
@@ -512,11 +546,23 @@ test('exit shows the code, and Terminal starts a new process', async () => {
   await untilScreen('[process exited with code 3]');
   // A re-render of the exited terminal, here from switching features, does not start it again.
   await navigate('#/projects/Example/features/broken');
-  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'broken'`);
+  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'Broken'`);
   await navigate('#/projects/Example/features/new-feature');
   await until(`return document.querySelector('.terminal')`);
   await new Promise(r => setTimeout(r, 500));
   assert.equal((await screen()).filter(l => l === 'ready').length, 1);
   await run(`document.getElementById('show-terminal').click()`);
   await untilScreen('ready', 2);
+});
+
+test('Edit description adds the derived name heading to a meta.md without one', async () => {
+  await navigate('#/projects/Example/features/new-feature');
+  // With a terminal open from the tests above, back to the backlog, where Edit description is.
+  await run(`document.getElementById('show-backlog')?.click()`);
+  await until(`return document.getElementById('edit-description')`);
+  await run(`document.getElementById('edit-description').click()`);
+  await until(`return document.getElementById('create').open`);
+  await run(`document.querySelector('#create button[type=submit]').click()`);
+  await until(`return !document.getElementById('create').open`);
+  assert.equal(readFileSync(join(repos, 'Example-new-feature/backlog/new-feature/meta.md'), 'utf8'), '# New feature\n\nNew feature plan');
 });

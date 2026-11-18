@@ -183,31 +183,48 @@ function worktreePath(project, name) {
   return `${state.repoDir.replace(/[\\/]+$/, '')}${sep}${project}-${name}`;
 }
 
-// One form for a new project and a new feature; the feature form also shows the new worktree path.
+// A feature's folder and branch name from its title: accents dropped, lowercase, other runs of characters to `-`.
+// NFKD does not split letters like ł or ß into a base letter and an accent, so they are mapped first.
+const slugify = title => title.replace(/[łŁßæÆøØđĐœŒ]/g, c => ({ ł: 'l', ß: 'ss', æ: 'ae', ø: 'o', đ: 'd', œ: 'oe' })[c.toLowerCase()])
+  .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+// One form for a new project and a new feature; the feature form takes a free-text name and shows the worktree path derived from it.
 function openCreate(kind) {
   const project = state.project?.name;
   const isFeature = kind === 'feature';
-  const name = h('input', { name: 'name', required: true, pattern: '[A-Za-z0-9][A-Za-z0-9._\\-]*', autocomplete: 'off', spellcheck: false });
+  const name = h('input', isFeature
+    ? { name: 'name', required: true, maxLength: 100, autocomplete: 'off', spellcheck: true }
+    : { name: 'name', required: true, pattern: '[A-Za-z0-9][A-Za-z0-9._\\-]*', autocomplete: 'off', spellcheck: false });
   const description = h('textarea', { name: 'description', rows: 6, required: isFeature });
   const path = isFeature && h('code', { class: 'path' });
-  const updatePath = () => { if (path) path.textContent = worktreePath(project, name.value || '<name>'); };
+  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const updatePath = () => {
+    if (path) path.textContent = worktreePath(project, slugify(name.value) || '<name>');
+    error.hidden = true;
+  };
   name.addEventListener('input', updatePath);
   updatePath();
-  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
   const submit = h('button', { type: 'submit', class: 'primary' }, 'Create');
   const dialog = $('create');
 
   async function create(e) {
     e.preventDefault();
+    const slug = slugify(name.value);
+    if (isFeature && !slug) {
+      error.textContent = 'The name needs a Latin letter or digit.';
+      error.hidden = false;
+      return;
+    }
     error.hidden = true;
     submit.disabled = true;
     try {
-      if (isFeature) await api.createFeature(project, name.value, description.value);
+      if (isFeature) await api.createFeature(project, slug, name.value.replace(/\s+/g, ' ').trim(), description.value);
       else await api.createProject(name.value, description.value);
       // The user may have dismissed this form and opened another one meanwhile: leave that one alone.
       if (!form.isConnected) return load();
       dialog.close();
-      go(isFeature ? featureHash(project, name.value) : projectHash(name.value));
+      go(isFeature ? featureHash(project, slug) : projectHash(name.value));
     } catch (err) {
       if (!form.isConnected) return showError(message(err));
       // Git's stderr goes here, for example a missing user.name.
@@ -256,7 +273,7 @@ function openEditDescription() {
   }
 
   const form = h('form', { class: 'create edit', onsubmit: save },
-    h('h2', {}, `Edit ${feature.name}`),
+    h('h2', {}, `Edit ${feature.title}`),
     h('label', {}, h('span', {}, 'Description and plan'), description),
     error,
     h('div', { class: 'actions' },
@@ -360,8 +377,8 @@ function openMerge() {
   }
 
   const form = h('form', { class: 'create merge', onsubmit: merge },
-    h('h2', {}, `Merge ${feature.name}`),
-    h('p', {}, `Merge ${feature.name} into main and remove `, h('code', { class: 'path' }, feature.path), '?'),
+    h('h2', {}, `Merge ${feature.title}`),
+    h('p', {}, `Merge ${feature.title} into main and remove `, h('code', { class: 'path' }, feature.path), '?'),
     error,
     h('div', { class: 'actions' },
       h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'),
@@ -433,7 +450,7 @@ function renderSidebar() {
   const archived = tab === 'archive';
   // Merged features all live in main, so the phase count tells them apart better than the path.
   const item = (f, href, detail) => h('li', { class: f.name === feature?.name ? 'selected' : '' },
-    h('a', { href }, h('strong', {}, f.name, errorIcon(f.error)), h('small', {}, detail)));
+    h('a', { href }, h('strong', {}, f.title, errorIcon(f.error)), h('small', {}, detail)));
   $('sidebar').replaceChildren(
     h('nav', { class: 'sidebar-tabs' },
       h('a', { href: projectHash(project.name), class: archived ? '' : 'selected' }, 'Backlog'),
@@ -468,7 +485,7 @@ function renderBoard() {
   const terminal = hasCommand && terminalShown.has(featureKey(project.name, feature.name));
   const head = h('div', { class: 'feature-head' },
     h('div', { class: 'feature-title' },
-      h('h2', {}, feature.name, errorIcon(feature.error)),
+      h('h2', {}, feature.title, errorIcon(feature.error)),
       hasCommand && h('div', { class: 'view-switch', role: 'group' },
         h('button', { type: 'button', id: 'show-backlog', class: terminal ? '' : 'selected', onclick: () => showTerminal(false) }, 'Backlog'),
         h('button', { type: 'button', id: 'show-terminal', class: terminal ? 'selected' : '', onclick: () => showTerminal(true) }, 'Terminal'))),
