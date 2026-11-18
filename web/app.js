@@ -39,7 +39,7 @@ const markdown = (text, cls = '') => h('div', { class: `markdown ${cls}`.trim(),
 // Valid names need no URL encoding: [A-Za-z0-9._-] only.
 const projectHash = name => `#/projects/${name}`;
 const featureHash = (project, feature) => `${projectHash(project)}/features/${feature}`;
-const archiveHash = project => `${projectHash(project)}/archive`;
+const archiveHash = (project, feature) => `${projectHash(project)}/archive${feature ? `/${feature}` : ''}`;
 
 function go(hash = '') {
   if (location.hash === hash) load();
@@ -135,7 +135,7 @@ const message = err => (err instanceof Error ? err.message : String(err));
 async function load() {
   const seq = ++loadSeq;
   try {
-    const [, pname, archive, fname] = /^#\/projects\/([^/]+)(?:\/(archive)|\/features\/([^/]+))?$/.exec(location.hash) ?? [];
+    const [, pname, archive, aname, fname] = /^#\/projects\/([^/]+)(?:(\/archive)(?:\/([^/]+))?|\/features\/([^/]+))?$/.exec(location.hash) ?? [];
     const next = { repoDir: await api.getRepoDir(), projects: [], project: null, tab: archive ? 'archive' : 'board', features: [], feature: null, archive: [] };
     if (next.repoDir) {
       next.projects = await api.listProjects();
@@ -144,7 +144,8 @@ async function load() {
     let hash = '';
     if (next.project && next.tab === 'archive') {
       next.archive = await api.getArchive(next.project.name);
-      hash = archiveHash(next.project.name);
+      next.feature = (next.project.name === pname && next.archive.find(f => f.name === aname)) || next.archive[0] || null;
+      hash = archiveHash(next.project.name, next.feature?.name);
     } else if (next.project) {
       next.features = await api.listFeatures(next.project.name);
       // A feature name from the hash counts only in the project it was linked from.
@@ -346,7 +347,7 @@ function openMerge() {
       forgetTerminal();
       if (!shown()) return load();
       dialog.close();
-      go(archiveHash(project.name));
+      go(archiveHash(project.name, feature.name));
     } catch (err) {
       if (message(err).startsWith('merged, but')) forgetTerminal();
       if (!shown()) return showError(message(err));
@@ -384,6 +385,9 @@ function render() {
   } else if (focused?.matches('.back')) {
     // The panel's chevron and the cards are rebuilt: focus their new copies.
     document.querySelector('.board-view.open .back')?.focus();
+  } else if (focused?.matches('#sidebar a')) {
+    // A tab or feature link: the sidebar is rebuilt.
+    document.querySelector(`#sidebar a[href="${focused.getAttribute('href')}"]`)?.focus();
   } else if (focused?.matches('.card')) {
     [...document.querySelectorAll('.card')].find(c => c.dataset.file === focused.dataset.file)?.focus();
   }
@@ -423,20 +427,27 @@ function errorIcon(error) {
 }
 
 function renderSidebar() {
-  const { project, tab, features, feature } = state;
-  $('sidebar').hidden = !project || tab !== 'board';
-  if ($('sidebar').hidden) return $('sidebar').replaceChildren();
+  const { project, tab, features, archive, feature } = state;
+  $('sidebar').hidden = !project;
+  if (!project) return $('sidebar').replaceChildren();
+  const archived = tab === 'archive';
+  // Merged features all live in main, so the phase count tells them apart better than the path.
+  const item = (f, href, detail) => h('li', { class: f.name === feature?.name ? 'selected' : '' },
+    h('a', { href }, h('strong', {}, f.name, errorIcon(f.error)), h('small', {}, detail)));
   $('sidebar').replaceChildren(
-    h('div', { class: 'sidebar-head' }, h('h2', {}, 'Features'),
+    h('nav', { class: 'sidebar-tabs' },
+      h('a', { href: projectHash(project.name), class: archived ? '' : 'selected' }, 'Backlog'),
+      h('a', { href: archiveHash(project.name), class: archived ? 'selected' : '' }, 'Archive')),
+    archived ? '' : h('div', { class: 'sidebar-head' }, h('h2', {}, 'Features'),
       h('button', { type: 'button', id: 'new-feature', onclick: () => openCreate('feature') }, 'New feature')),
-    h('ul', { class: 'features' }, features.map(f => h('li', { class: f.name === feature?.name ? 'selected' : '' },
-      h('a', { href: featureHash(project.name, f.name) },
-        h('strong', {}, f.name, errorIcon(f.error)), h('small', {}, f.path))))),
+    h('ul', { class: 'features' }, archived
+      ? archive.map(f => item(f, archiveHash(project.name, f.name), `${f.phases.length} ${f.phases.length === 1 ? 'phase' : 'phases'}`))
+      : features.map(f => item(f, featureHash(project.name, f.name), f.path))),
   );
 }
 
 function renderMain() {
-  const { repoDir, project, tab } = state;
+  const { repoDir, project } = state;
   if (!repoDir) {
     return $('main').replaceChildren(h('div', { class: 'empty' },
       h('p', {}, 'Pick the folder that holds your project repos and feature worktrees.'),
@@ -445,18 +456,15 @@ function renderMain() {
   if (!project) {
     return $('main').replaceChildren(h('div', { class: 'empty' }, h('p', {}, `No projects in ${repoDir}.`)));
   }
-  $('main').replaceChildren(
-    h('nav', { class: 'tabs' },
-      h('a', { href: projectHash(project.name), class: tab === 'board' ? 'selected' : '' }, 'Board'),
-      h('a', { href: archiveHash(project.name), class: tab === 'archive' ? 'selected' : '' }, 'Archive')),
-    ...(tab === 'archive' ? renderArchive() : renderBoard()),
-  );
+  $('main').replaceChildren(...renderBoard());
 }
 
 function renderBoard() {
-  const { project, feature } = state;
-  if (!feature) return [h('div', { class: 'empty' }, h('p', {}, 'No open features in this project.'))];
-  const hasCommand = !!project.terminal_command;
+  const { project, feature, tab } = state;
+  const archived = tab === 'archive';
+  if (!feature) return [h('div', { class: 'empty' }, h('p', {}, archived ? 'No merged features yet.' : 'No open features in this project.'))];
+  // A merged feature is read-only and has no worktree to run a terminal in.
+  const hasCommand = !archived && !!project.terminal_command;
   const terminal = hasCommand && terminalShown.has(featureKey(project.name, feature.name));
   const head = h('div', { class: 'feature-head' },
     h('div', { class: 'feature-title' },
@@ -466,7 +474,7 @@ function renderBoard() {
         h('button', { type: 'button', id: 'show-terminal', class: terminal ? 'selected' : '', onclick: () => showTerminal(true) }, 'Terminal'))),
     h('code', {}, feature.path),
     !terminal && feature.description && markdown(feature.description),
-    !terminal && h('div', { class: 'feature-actions' },
+    !terminal && !archived && h('div', { class: 'feature-actions' },
       h('button', { type: 'button', id: 'edit-description', onclick: openEditDescription }, 'Edit description'),
       h('button', { type: 'button', id: 'merge-feature', onclick: openMerge, disabled: !!mergeBlocker(feature), title: mergeBlocker(feature) ?? '' }, 'Merge')));
   if (terminal) {
@@ -474,25 +482,27 @@ function renderBoard() {
     queueMicrotask(() => attachTerminal(project.name, feature.name));
     return [head, t.el];
   }
-  const phase = openPhase?.key === featureKey(project.name, feature.name) && feature.phases.find(p => p.file === openPhase.file);
+  const phase = openPhase?.key === phaseKey() && feature.phases.find(p => p.file === openPhase.file);
   // Its file is gone: forget it, so the panel does not reopen if the file comes back.
-  if (openPhase?.key === featureKey(project.name, feature.name) && !phase) openPhase = null;
+  if (openPhase?.key === phaseKey() && !phase) openPhase = null;
   // The panel grows from the column of the open phase.
-  const at = phase ? STATUSES.indexOf(columnOf(phase)) : 0;
+  const at = phase ? columns().indexOf(columnOf(phase)) : 0;
   return [
     head,
     feature.phases.length ? '' : h('div', { class: 'empty' }, h('p', {}, 'No phases yet.')),
-    h('div', { class: phase ? 'board-view open' : 'board-view', style: `--at: ${at}` },
-      h('div', { class: 'board', inert: !!phase }, STATUSES.map((status, i) => renderColumn(status, i, at))),
+    h('div', { class: `board-view${archived ? ' single' : ''}${phase ? ' open' : ''}`, style: `--at: ${at}; --cols: ${columns().length}` },
+      h('div', { class: 'board', inert: !!phase }, columns().map((status, i) => renderColumn(status, i, at))),
       h('section', { class: 'phase-detail', inert: !phase }, phase && renderPhaseDetail(phase))),
   ];
 }
 
-// The phase whose details replace the columns: `{key, file}` with the feature key, or null.
+// The phase whose details replace the columns: `{key, file}` with `phaseKey()`, or null.
 let openPhase = null;
+// An open and a merged feature may share a name: keep their open phases apart.
+const phaseKey = () => `${state.tab}:${featureKey(state.project.name, state.feature.name)}`;
 
 function showPhase(file) {
-  openPhase = { key: featureKey(state.project.name, state.feature.name), file };
+  openPhase = { key: phaseKey(), file };
   render();
   // Built open: restart from closed so the panel slides in.
   const view = document.querySelector('.board-view');
@@ -538,13 +548,14 @@ function renderPhaseDetail(phase) {
     phase.description.trim() ? markdown(phase.description, 'description') : h('p', { class: 'muted' }, 'No description.'));
 }
 
-// An invalid phase goes in Blocked, whatever its status.
-const columnOf = phase => (phase.error ? 'blocked' : phase.status);
+// A merged feature has only Done, and its phases no status. Otherwise an invalid phase goes in Blocked, whatever its status.
+const columns = () => (state.tab === 'archive' ? ['done'] : STATUSES);
+const columnOf = phase => (state.tab === 'archive' ? 'done' : phase.error ? 'blocked' : phase.status);
 
 // `at`: the column the panel grows from; the columns left of it move out to the left, the others to the right.
 function renderColumn(status, i, at) {
   const phases = state.feature.phases.filter(p => columnOf(p) === status);
-  const shift = i < at ? -at : i > at ? STATUSES.length - 1 - at : 0;
+  const shift = i < at ? -at : i > at ? columns().length - 1 - at : 0;
   return h('section', { class: `column ${status}`, style: `--shift: ${shift}` },
     h('div', { class: 'column-head' },
       h('h3', {}, LABELS[status], ' ', h('span', { class: 'count' }, phases.length))),
@@ -560,17 +571,6 @@ function renderCard(phase) {
     h('small', { class: 'file' }, phase.file),
     h('strong', {}, phase.name, errorIcon(phase.error)),
     phase.description.trim() && markdown(phase.description));
-}
-
-function renderArchive() {
-  const { archive } = state;
-  if (!archive.length) return [h('div', { class: 'empty' }, h('p', {}, 'No merged features yet.'))];
-  return [h('div', { class: 'archive' }, archive.map(f => h('details', { class: 'archived' },
-    h('summary', {}, h('strong', {}, f.name, errorIcon(f.error)), h('span', { class: 'count' }, f.phases.length)),
-    f.description && markdown(f.description, 'description'),
-    h('ol', { class: 'phases' }, f.phases.map(p => h('li', {},
-      h('strong', {}, p.name, errorIcon(p.error)),
-      p.description.trim() && markdown(p.description)))))))];
 }
 
 // --- Wiring ---

@@ -301,13 +301,36 @@ test('a card whose description starts with a code block shows its first 3 lines'
   assert.ok(height <= 3 * lineHeight + 1, `height ${height}, line ${lineHeight}`);
 });
 
-test('archive tab lists merged features with phases in order and no status', async () => {
-  await run(`[...document.querySelectorAll('.tabs a')].find(a => a.textContent === 'Archive').click()`);
-  await until(`return document.querySelector('.archived')`);
-  assert.equal(await run('return location.hash'), '#/projects/Example/archive');
-  assert.deepEqual(await run(`return [...document.querySelectorAll('.archived summary strong')].map(s => s.textContent)`), ['old-feature']);
-  assert.deepEqual(await run(`return [...document.querySelectorAll('.archived .phases strong')].map(s => s.textContent)`), ['First', 'Second']);
-  assert.equal(await run(`return document.getElementById('sidebar').hidden`), true);
+const sidebarTab = name => run(`[...document.querySelectorAll('.sidebar-tabs a')].find(a => a.textContent === arguments[0]).click()`, name);
+const sidebarFeatures = () => run(`return [...document.querySelectorAll('.features strong')].map(s => s.firstChild.textContent)`);
+
+test('the Archive sidebar tab lists merged features and shows one in a read-only Done column', async () => {
+  await sidebarTab('Archive');
+  await until(`return location.hash === '#/projects/Example/archive/old-feature' && document.querySelector('.board-view.single')`);
+  assert.deepEqual(await sidebarFeatures(), ['old-feature']);
+  assert.equal(await run(`return document.querySelector('.features small').textContent`), '2 phases');
+  // Second is `todo` in its file: a merged feature's phases are all Done.
+  assert.deepEqual(await board(), { done: ['First', 'Second'] });
+  assert.equal(await run(`return document.querySelector('.feature-head h2').firstChild.textContent`), 'old-feature');
+  assert.deepEqual(await run(`return ['edit-description', 'merge-feature', 'new-feature', 'show-terminal'].filter(id => document.getElementById(id))`), []);
+  assert.equal(await run(`return document.getElementById('sidebar').hidden`), false);
+});
+
+test('an archived phase opens its details with status Done', async () => {
+  await run(`document.querySelector('.card').click()`);
+  await until(`return document.querySelector('.board-view.open .detail h3')?.firstChild.textContent === 'First'`);
+  assert.equal(await run(`return document.querySelector('.detail .status').textContent`), 'Done');
+  await run(`document.querySelector('.back').click()`);
+  await until(`return !document.querySelector('.board-view.open')`);
+});
+
+test('an unknown archived feature falls back to the first one, and Backlog goes back to the open features', async () => {
+  await navigate('#/projects/Example/archive/missing');
+  await until(`return location.hash === '#/projects/Example/archive/old-feature'`);
+  await sidebarTab('Backlog');
+  await until(`return location.hash.startsWith('#/projects/Example/features/') && document.getElementById('new-feature')`);
+  assert.ok((await sidebarFeatures()).includes('new-feature'));
+  assert.equal(await run(`return document.querySelectorAll('.column').length`), 4);
 });
 
 test('a project without features shows an empty board', async () => {
@@ -318,7 +341,7 @@ test('a project without features shows an empty board', async () => {
 
 test('an unknown project in the hash falls back to the first project', async () => {
   await navigate('#/projects/Missing/archive');
-  await until(`return location.hash === '#/projects/Example/archive'`);
+  await until(`return location.hash === '#/projects/Example/archive/old-feature'`);
 });
 
 test('a repos folder that is gone still offers the Repos folder button', async () => {
@@ -429,12 +452,14 @@ test('Merge of a worktree with uncommitted changes shows the error and keeps the
 });
 
 test('Merge merges into main, removes the worktree and opens the archive', async () => {
+  // Merged before, and listed first: the merge must still land on the feature it merged.
+  write('Created/backlog/a-older/meta.md', 'Older');
   git('-C', 'Created-first', 'add', '-A');
   git('-C', 'Created-first', 'commit', '-q', '-m', 'First');
   await confirmMerge();
-  await until(`return location.hash === '#/projects/Created/archive' && document.querySelector('.archived')`);
+  await until(`return location.hash === '#/projects/Created/archive/first' && document.querySelector('.board-view.single')`);
   assert.equal(await run(`return document.getElementById('create').open`), false);
-  assert.deepEqual(await run(`return [...document.querySelectorAll('.archived summary strong')].map(s => s.textContent)`), ['first']);
+  assert.deepEqual(await sidebarFeatures(), ['a-older', 'first']);
   assert.ok(!existsSync(join(repos, 'Created-first')));
   assert.equal(git('-C', 'Created', 'log', '-1', '--format=%s').trim(), 'First');
 });

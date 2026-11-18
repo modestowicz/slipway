@@ -15,7 +15,7 @@ The **repos folder** holds every project and feature worktree side by side. You 
 ├── Example/                          # project = main worktree, branch main
 │   └── backlog/
 │       ├── meta.md                   # project description
-│       └── old-feature/              # merged feature, shown in the Archive tab
+│       └── old-feature/              # merged feature, shown under Archive
 │           ├── meta.md
 │           └── 10-backend.md
 └── Example-new-feature/              # feature = worktree, branch new-feature
@@ -73,15 +73,15 @@ npx tauri build                          # release build and installers
 The header is the window's title bar: drag its empty space to move the window, double-click it to maximize. Its top row is a thin strip for the window buttons: on macOS the native traffic lights sit at its left end; on Windows and Linux the window has no native title bar, and the strip has the logo at its left end and minimize, maximize and close buttons at its right end. Below it, one line holds the logo (macOS only), the **Project** and **Terminal** fields and the **New project**, **Instructions** and **Repos folder** buttons (it wraps in a narrow window).
 The window reopens at its last size, position and maximized state (saved in `.window-state.json` in the app config folder; on Wayland not the position).
 The first start shows a button that opens the native folder picker for the repos folder; the **Repos folder** button in the header changes it later.
-The project screen has two tabs: **Board** (open features in the sidebar, phases in four status columns) and **Archive** (merged features, phases as an ordered list without status). Descriptions (feature, phase, archive) render as markdown, with single newlines kept as line breaks; raw HTML and images in them show as text, and links do not open (the URL shows on hover). Cards and archive phases are read-only and show the first 3 lines of the phase description. Clicking a card opens its details in a panel that grows out of the card's column to the board's width, pushing the columns on its left out to the left and those on its right out to the right: name, status, file, last change, error and the whole description; the chevron button at its top left shrinks it back into its column and brings the columns back. **Edit description** under a feature's description rewrites its `meta.md`. **Merge** next to it, enabled once the feature has phases, all **Done** and none with an error, asks for confirmation, merges the feature into `main`, removes its worktree and opens the Archive; git's error shows in the dialog.
+The sidebar has two tabs: **Backlog** (open features, with **New feature**) and **Archive** (merged features, with their phase count). The selected feature shows on the right: its description and a board of its phases, in four status columns for an open feature. A merged feature is read-only: one **Done** column holds all its phases in order, without **Edit description**, **Merge** or the terminal. Descriptions (feature and phase) render as markdown, with single newlines kept as line breaks; raw HTML and images in them show as text, and links do not open (the URL shows on hover). Cards are read-only and show the first 3 lines of the phase description. Clicking a card opens its details in a panel that grows out of the card's column to the board's width, pushing the columns on its left out to the left and those on its right out to the right: name, status, file, last change, error and the whole description; the chevron button at its top left shrinks it back into its column and brings the columns back. **Edit description** under a feature's description rewrites its `meta.md`. **Merge** next to it, enabled once the feature has phases, all **Done** and none with an error, asks for confirmation, merges the feature into `main`, removes its worktree and opens the Archive; git's error shows in the dialog.
 **New project** in the header and **New feature** in the sidebar open a create form (name, description; the feature form shows the new worktree path). Errors, including git's stderr, show in the form.
-URL hash routes: `#/projects/<name>/features/<name>` and `#/projects/<name>/archive`.
+URL hash routes: `#/projects/<name>/features/<name>` and `#/projects/<name>/archive/<name>`. `#/projects/<name>` selects the first open feature, `#/projects/<name>/archive` the first merged one.
 The board updates live: the app watches the repos folder and emits a `change` event with `{project}` about 150 ms after files settle, and the UI reloads. It also rereads the files when its window gets focus or the page reloads.
 It watches `backlog/` in each folder of the repos folder recursively, a folder without `backlog/` yet non-recursively (to pick up a new one), and the repos folder itself for new folders; never whole worktrees, so `node_modules` or `target` churn is not watched (on macOS FSEvents still delivers it to the app, which drops it).
 
 ### Terminal
 
-Each project can have a terminal command, for example `aicode`, set in the **Terminal** field in the header (empty removes it). In a feature view, the **Terminal** button replaces the board with a terminal (xterm.js) running that command; **Backlog** switches back. The buttons show only when the project has a command.
+Each project can have a terminal command, for example `aicode`, set in the **Terminal** field in the header (empty removes it). In a feature view, the **Terminal** button replaces the board with a terminal (xterm.js) running that command; **Backlog** switches back. The buttons show only for an open feature, when the project has a command.
 
 - The process runs in a PTY in the feature worktree with `TERM=xterm-256color`: on macOS and Linux as `$SHELL -l -i -c '<command>'` (falling back to `/bin/sh`), so your login `PATH` and `.zshrc`/`.bashrc` (aliases, functions, `PATH`) apply; on Windows as `cmd /c <command>` through ConPTY. The command is your own config, so unlike git it runs through a shell on purpose.
 - One process per feature. It keeps running while you look at the backlog or another feature, and the terminal keeps its screen.
@@ -138,7 +138,7 @@ crates/slipway-core/   # names, phase parsing, validation, scan, atomic write, C
 src-tauri/             # Tauri v2 app: config file, commands over slipway-core, `change` event, terminals (portable-pty)
                        # tauri.macos.conf.json: native title bar over the header on macOS, replacing the window settings
 web/index.html         # single page, loaded by the app; no build step
-web/app.js             # UI state, routes, board, archive, create forms, terminal view
+web/app.js             # UI state, routes, sidebar, board, create forms, terminal view
 web/api.js             # the only module that talks to the backend (invoke, listen, dialog, channels)
 web/style.css
 web/vendor/xterm/      # xterm.js and its fit addon, vendored UMD builds; versions in VERSIONS
