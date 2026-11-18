@@ -51,6 +51,8 @@ When asked to create a plan, write it in the backlog:
 - `meta.md`: keep the `# Name` heading and the feature description already in it unchanged, as reference. Add only the decisions made while planning and the questions the user must answer before implementation starts, if any.
 - Phase files: one per phase, with all of its implementation details.
 
+Commit `meta.md` and the phase files when the plan is written and all questions answered.
+
 ### Implementing
 
 When asked to start implementation, implement the phases that are not `done`, in number order, one at a time. A `blocked` phase stops implementation until the user unblocks it.
