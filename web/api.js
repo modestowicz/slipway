@@ -20,6 +20,10 @@ export const setInstructions = (text, apply) => invoke('set_instructions', { tex
 export const mergeFeature = (project, feature) => invoke('merge_feature', { project, feature });
 
 export const setTerminalCommand = (project, command) => invoke('set_terminal_command', { project, command });
+// The view the app reopens: the last project, a project's last feature, and a feature's open phase (null when closed).
+export const setLastProject = project => invoke('set_last_project', { project });
+export const setLastFeature = (project, feature) => invoke('set_last_feature', { project, feature });
+export const setOpenPhase = (project, feature, phase) => invoke('set_open_phase', { project, feature, phase });
 // Starts the feature's process unless it runs, then streams its output to onData as Uint8Array chunks.
 // Resolves to the process id that its terminal_exit event carries.
 export function terminalOpen(project, feature, cols, rows, onData) {

@@ -96,7 +96,7 @@ Creating and merging, the only git writes Slipway makes:
 - Git runs as the `git` binary without a shell, so your git config applies (an empty `user.name` makes the project commit fail). It is looked up in `PATH`, then `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, since an app started from Finder or the Dock does not get the shell's `PATH`.
 - The app never deletes projects or branches. The only folder it removes is a merged feature's worktree.
 
-The repos folder, the terminal commands and edited instructions are stored in `<app_config_dir>/config.json` as `{"repo_dir": "...", "terminal_commands": {"<Project>": "aicode"}, "instructions": "..."}` (on Linux `~/.config/com.modestowicz.slipway/`). The terminal command is per machine, so it is not in `meta.md`. The file is read on every command, so a hand edit applies at once, and the watcher moves to the new folder.
+The repos folder, the terminal commands, edited instructions and the last view are stored in `<app_config_dir>/config.json` as `{"repo_dir": "...", "terminal_commands": {"<Project>": "aicode"}, "instructions": "...", "last_project": "<Project>", "views": {"<Project>": {"feature": "<feature>", "phases": {"<feature>": "10-schema.md"}}}}` (on Linux `~/.config/com.modestowicz.slipway/`). The terminal command is per machine, so it is not in `meta.md`. The file is read on every command, so a hand edit applies at once, and the watcher moves to the new folder.
 
 Commands, callable from the devtools console with `window.__TAURI__.core.invoke(name, args)`. Errors reject with a string.
 
@@ -104,15 +104,18 @@ Commands, callable from the devtools console with `window.__TAURI__.core.invoke(
 |---|---|---|
 | `get_repo_dir` | | path or `null` |
 | `set_repo_dir` | `path` | saves it and watches it; error if it is not an absolute path to a folder. A broken config file is replaced |
-| `list_projects` | | `[{name, description, terminal_command?}]` |
+| `list_projects` | | `[{name, description, terminal_command?, last_feature?, last?}]`; `last` is true on the last opened project |
 | `set_terminal_command` | `project, command` | saves it in the config; empty removes it |
+| `set_last_project` | `project` | saves the project the app opens on start |
+| `set_last_feature` | `project, feature` | saves the feature the project opens on |
+| `set_open_phase` | `project, feature, phase` | saves the open phase's file name for the feature; null removes it |
 | `terminal_open` | `project, feature, cols, rows, onData` | starts the process unless one runs for this feature (then it only resizes the PTY), and streams its output as raw bytes (`ArrayBuffer`) to the `onData` channel, replacing an earlier channel. The exit code note comes last on the channel. Returns the process id |
 | `terminal_write` | `project, feature, data` | sends input bytes (an array of numbers) to the process |
 | `terminal_resize` | `project, feature, cols, rows` | resizes the PTY |
 | `create_project` | `name, description` | path of the new repo; error if the folder exists |
-| `list_features` | `project` | open features `[{name, title, description, path, error?}]`; `title` is the feature's name, `name` its folder |
+| `list_features` | `project` | open features `[{name, title, description, path, error?}]`; `title` is the feature's name, `name` its folder; drops the saved feature and phases of features no longer open (merged or removed) |
 | `create_feature` | `project, name, title, description` | path of the new worktree, with `# <title>` in `meta.md` and the `CLAUDE.md` instructions; error if the folder or branch exists, the title is empty, over 100 characters or not one line, or the description is empty |
-| `get_feature` | `project, feature` | open feature with `title` and `phases: [{file, name, description, status, updated_at, error?}]` in order |
+| `get_feature` | `project, feature` | open feature with `title`, `open_phase?` (the saved open phase's file) and `phases: [{file, name, description, status, updated_at, error?}]` in order |
 | `set_feature_description` | `project, feature, description` | rewrites the open feature's `meta.md`, keeping its title heading, and adds the `CLAUDE.md` instructions if missing; error if the description is empty |
 | `get_archive` | `project` | merged features with `title` and `phases` in order, without `status` |
 | `get_instructions` | | the `CLAUDE.md` instructions text, without the markers |
