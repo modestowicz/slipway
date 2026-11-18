@@ -1,3 +1,5 @@
+# Move main bar content below buttons
+
 App logo and Project and Terminal inputs and New project and Repos folder buttons (whole main bar content) should be placed in one line, below main application buttons (minimize, maximize, fullscreen on Mac). Should be cross-platform solution.
 
 ## Plan

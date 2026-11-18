@@ -1,3 +1,5 @@
+# Proper feature name
+
 Right now user needs to provide dash separated name when creating the feature and the feature name is stored only as a folder name in backlog.
 
 The user should be able to provide normal, space separated name (100 character limit) that would be in real time converted into suffix in Worktree field in feature creation modal.

@@ -1,3 +1,5 @@
+# Move archive tab into sidebar
+
 Archive now is shown as a tab next to Board, for each feature, which doesn’t make much sense.
 
 I think it should have a different form. Two tabs on top of the left sidebar. One is Backlog (active by default) one is Archive. Each one shows a list of features below (just as it is right now for active features). For each one the panel on the right shows the board, with the content of meta.md and phases. The difference is that for Archive the Edit description button is not shown and there is only one column (Done) with phases stacked there. Each phase can be also opened, just as it is right now for active features.

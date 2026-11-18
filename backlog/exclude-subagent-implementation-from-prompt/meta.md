@@ -1,3 +1,5 @@
+# Exclude subagent implementation from prompt
+
 Update the default CLAUDE.md Slipway prompt to not include sub agent implementation suggestion. Should look like that:
 
 ## Backlog

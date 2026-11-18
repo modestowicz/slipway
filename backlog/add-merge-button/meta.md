@@ -1,3 +1,5 @@
+# Add merge button
+
 Add merge button to the feature view in the UI. The button should be active when all tasks are Done. It should merge the feature worktree to the main branch in the main worktree and remove the feature worktree.
 
 ## Plan
