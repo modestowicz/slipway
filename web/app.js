@@ -411,7 +411,8 @@ function openMerge() {
 
   const form = h('form', { class: 'create merge', onsubmit: merge },
     h('h2', {}, `Merge ${feature.title}`),
-    h('p', {}, `Merge ${feature.title} into main and remove `, h('code', { class: 'path' }, feature.path), '?'),
+    h('p', {}, `Squash merge ${feature.title} into main as one commit and remove its worktree?`),
+    h('code', { class: 'path' }, feature.path),
     error,
     h('div', { class: 'actions' },
       h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'),

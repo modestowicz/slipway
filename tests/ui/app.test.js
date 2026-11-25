@@ -529,7 +529,8 @@ test('Merge is disabled while a phase is not done', async () => {
 const confirmMerge = async () => {
   await run(`document.getElementById('merge-feature').click()`);
   await until(`return document.getElementById('create').open`);
-  assert.match(await run(`return document.querySelector('#create p').textContent`), /^Merge First into main and remove .*Created-first\?$/);
+  assert.equal(await run(`return document.querySelector('#create p').textContent`), 'Squash merge First into main as one commit and remove its worktree?');
+  assert.match(await run(`return document.querySelector('#create .path').textContent`), /Created-first$/);
   await run(`document.querySelector('#create button[type=submit]').click()`);
 };
 
