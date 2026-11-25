@@ -236,6 +236,23 @@ main { flex: 1; min-width: 0; padding: 28px 32px 40px; }
   overflow-wrap: anywhere;
 }
 .feature-head .markdown { max-width: 900px; margin-top: 12px; font-size: 15px; color: var(--muted); }
+.feature-head .markdown.collapsed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.description-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--accent);
+  font-size: 13px;
+}
+.description-toggle[hidden] { display: none; }
+.description-toggle:enabled:hover { background: none; text-decoration: underline; }
+.description-toggle svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.15s; }
+.description-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .feature-actions { display: flex; gap: 8px; margin-top: 12px; }
 
 /* --- Markdown --- */

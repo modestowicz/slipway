@@ -169,7 +169,7 @@ async function load() {
     }
     // Skip the re-render when nothing changed, so a refresh does not reset text selection or scroll.
     // The saved view is left out: saving it changes nothing on screen.
-    const key = JSON.stringify(next, (k, v) => (['last', 'last_feature', 'open_phase'].includes(k) ? undefined : v));
+    const key = JSON.stringify(next, (k, v) => (['last', 'last_feature', 'open_phase', 'description_expanded'].includes(k) ? undefined : v));
     if (key === loadedKey) return;
     loadedKey = key;
     const focused = state.project && state.feature && phaseKey();
@@ -191,6 +191,9 @@ const saveView = promise => promise.catch(err => showError(`Saving the view fail
 
 // `phaseKey()` to the open phase saved in this session, null when closed.
 const savedPhases = new Map();
+
+// `<tab>:<project>/<feature>` to the description's expanded state set in this session; it wins over the config for the same reason.
+const descriptionShown = new Map();
 
 // Saves the open feature's open phase (null: closed). The Archive tab saves nothing.
 function savePhase(file) {
@@ -524,7 +527,7 @@ function renderBoard() {
         h('button', { type: 'button', id: 'show-backlog', class: terminal ? '' : 'selected', onclick: () => showTerminal(false) }, 'Backlog'),
         h('button', { type: 'button', id: 'show-terminal', class: terminal ? 'selected' : '', onclick: () => showTerminal(true) }, 'Terminal'))),
     h('code', {}, feature.path),
-    !terminal && feature.description && markdown(feature.description),
+    !terminal && feature.description && renderDescription(project.name, feature.name, feature.description),
     !terminal && !archived && h('div', { class: 'feature-actions' },
       h('button', { type: 'button', id: 'edit-description', onclick: openEditDescription }, 'Edit description'),
       h('button', { type: 'button', id: 'merge-feature', onclick: openMerge, disabled: !!mergeBlocker(feature), title: mergeBlocker(feature) ?? '' }, 'Merge')));
@@ -587,6 +590,33 @@ function hidePhase() {
 // The panel starts and ends as tall as the column it grows from.
 function setColumnHeight(view) {
   view.style.setProperty('--h', `${view.querySelectorAll('.column')[view.style.getPropertyValue('--at')].offsetHeight}px`);
+}
+
+// The description cut at 4 lines, with a toggle when it is longer. The Archive tab keeps the state only in this session.
+function renderDescription(projectName, featureName, text) {
+  const key = `${state.tab}:${featureKey(projectName, featureName)}`;
+  let expanded = descriptionShown.has(key) ? descriptionShown.get(key) : !!state.feature.description_expanded;
+  const body = markdown(text, 'feature-description');
+  const label = h('span');
+  const toggle = h('button', { type: 'button', class: 'description-toggle', hidden: true,
+    onclick() {
+      expanded = !expanded;
+      descriptionShown.set(key, expanded);
+      update();
+      if (state.tab === 'board') saveView(api.setDescriptionExpanded(projectName, featureName, expanded));
+    } }, label);
+  toggle.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 12 12" width="12" height="12"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>');
+  const update = () => {
+    body.classList.toggle('collapsed', !expanded);
+    label.textContent = expanded ? 'Show less' : 'Show more';
+    toggle.setAttribute('aria-expanded', expanded);
+    toggle.hidden = !expanded && body.scrollHeight <= body.clientHeight + 1;
+  };
+  update();
+  // Rechecks the overflow when the width changes; each render replaces the element.
+  const observer = new ResizeObserver(() => (body.isConnected ? update() : observer.disconnect()));
+  observer.observe(body);
+  return h('div', { class: 'description-box' }, body, toggle);
 }
 
 function renderPhaseDetail(phase) {

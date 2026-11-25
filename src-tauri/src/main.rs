@@ -3,7 +3,7 @@
 // No console window next to the app on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -48,11 +48,14 @@ struct View {
     /// Open feature name to the file of its open phase.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     phases: BTreeMap<String, String>,
+    /// Open feature names whose description is expanded.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    expanded: BTreeSet<String>,
 }
 
 impl View {
     fn is_empty(&self) -> bool {
-        self.feature.is_none() && self.phases.is_empty()
+        self.feature.is_none() && self.phases.is_empty() && self.expanded.is_empty()
     }
 }
 
@@ -225,6 +228,24 @@ fn set_open_phase(app: AppHandle, project: String, feature: String, phase: Optio
     })
 }
 
+#[tauri::command(async)]
+fn set_description_expanded(app: AppHandle, project: String, feature: String, expanded: bool) -> Result<(), String> {
+    if !valid_name(&project) || !valid_name(&feature) {
+        return Err(format!("invalid name: {project}/{feature}"));
+    }
+    update_config(&app, |c| {
+        let view = c.views.entry(project.clone()).or_default();
+        if expanded {
+            view.expanded.insert(feature);
+        } else {
+            view.expanded.remove(&feature);
+        }
+        if view.is_empty() {
+            c.views.remove(&project);
+        }
+    })
+}
+
 /// A process in a PTY, one per feature.
 struct Terminal {
     /// Tells this process's `terminal_exit` from a later process's in the same feature.
@@ -350,9 +371,13 @@ fn list_features(app: AppHandle, project: String) -> Result<Vec<Value>, String> 
 #[tauri::command(async)]
 fn get_feature(app: AppHandle, project: String, feature: String) -> Result<Value, String> {
     let mut v = serde_json::to_value(find_feature(&app, &project, &feature)?).unwrap();
-    let mut views = read_config(&app)?.views;
-    if let Some(p) = views.get_mut(&project).and_then(|v| v.phases.remove(&feature)) {
-        v["open_phase"] = p.into();
+    if let Some(view) = read_config(&app)?.views.get(&project) {
+        if let Some(p) = view.phases.get(&feature) {
+            v["open_phase"] = p.as_str().into();
+        }
+        if view.expanded.contains(&feature) {
+            v["description_expanded"] = true.into();
+        }
     }
     Ok(v)
 }
@@ -372,10 +397,11 @@ fn forget_closed_features(app: &AppHandle, project: &str, features: &[Feature]) 
     let Ok(mut config) = read_config(app) else { return };
     let Some(view) = config.views.get_mut(project) else { return };
     let open = |name: &String| features.iter().any(|f| &f.name == name);
-    let phases = view.phases.len();
+    let (phases, expanded) = (view.phases.len(), view.expanded.len());
     let dropped = view.feature.take_if(|f| !open(f)).is_some();
     view.phases.retain(|f, _| open(f));
-    if !dropped && view.phases.len() == phases {
+    view.expanded.retain(|f| open(f));
+    if !dropped && view.phases.len() == phases && view.expanded.len() == expanded {
         return;
     }
     if view.is_empty() {
@@ -492,6 +518,7 @@ fn main() {
             set_last_project,
             set_last_feature,
             set_open_phase,
+            set_description_expanded,
             terminal_open,
             terminal_write,
             terminal_resize,

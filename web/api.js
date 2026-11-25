@@ -24,6 +24,7 @@ export const setTerminalCommand = (project, command) => invoke('set_terminal_com
 export const setLastProject = project => invoke('set_last_project', { project });
 export const setLastFeature = (project, feature) => invoke('set_last_feature', { project, feature });
 export const setOpenPhase = (project, feature, phase) => invoke('set_open_phase', { project, feature, phase });
+export const setDescriptionExpanded = (project, feature, expanded) => invoke('set_description_expanded', { project, feature, expanded });
 // Starts the feature's process unless it runs, then streams its output to onData as Uint8Array chunks.
 // Resolves to the process id that its terminal_exit event carries.
 export function terminalOpen(project, feature, cols, rows, onData) {

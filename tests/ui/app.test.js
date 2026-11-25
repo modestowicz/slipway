@@ -342,6 +342,75 @@ test('a feature reopens its open phase when it gets focus again, and not once cl
   assert.equal(await run(`return document.querySelector('.board-view.open')`), null);
 });
 
+const descriptionToggle = () => run(`const b = document.querySelector('.description-toggle');
+  return b.hidden ? null : [b.textContent, b.getAttribute('aria-expanded')]`);
+
+test('a short feature description shows no toggle', async () => {
+  await navigate('#/projects/Example/features/new-feature');
+  await featureShown('New feature');
+  await until(`return document.querySelector('.feature-description')?.isConnected`);
+  assert.equal(await descriptionToggle(), null);
+});
+
+test('a long feature description shows 4 lines, and its expanded state is kept and saved', async () => {
+  const lines = Array.from({ length: 10 }, (_, i) => `Line ${i + 1}`).join('\n');
+  write('Example-new-feature/backlog/new-feature/meta.md', lines);
+  await until(`return document.querySelector('.feature-description')?.textContent.includes('Line 10')`);
+  await until(`return !document.querySelector('.description-toggle').hidden`);
+  const [height, lineHeight] = await run(`const m = document.querySelector('.feature-description');
+    return [m.offsetHeight, parseFloat(getComputedStyle(m.querySelector('p')).lineHeight)]`);
+  assert.ok(height <= 4 * lineHeight + 1, `height ${height}, line ${lineHeight}`);
+  assert.deepEqual(await descriptionToggle(), ['Show more', 'false']);
+  await run(`document.querySelector('.description-toggle').click()`);
+  assert.deepEqual(await descriptionToggle(), ['Show less', 'true']);
+  assert.equal(await run(`const m = document.querySelector('.feature-description'); return m.scrollHeight <= m.clientHeight + 1 && !m.classList.contains('collapsed')`), true);
+  // A change re-renders the board.
+  write('Example-new-feature/backlog/new-feature/30-ui.md', phase(null, 'UI', 'Changed'));
+  await until(`return [...document.querySelectorAll('.card')].some(c => c.textContent.includes('Changed'))`);
+  assert.deepEqual(await descriptionToggle(), ['Show less', 'true']);
+  await navigate('#/projects/Example/features/broken');
+  await featureShown('Broken');
+  await navigate('#/projects/Example/features/new-feature');
+  await featureShown('New feature');
+  assert.deepEqual(await descriptionToggle(), ['Show less', 'true']);
+  await untilConfig(c => c.views?.Example?.expanded?.includes('new-feature'));
+  await run(`document.querySelector('.description-toggle').click()`);
+  assert.deepEqual(await descriptionToggle(), ['Show more', 'false']);
+  await untilConfig(c => c.views?.Example?.expanded === undefined);
+});
+
+test('a feature description that starts with a code block or a heading shows 4 lines', async () => {
+  write('Example-new-feature/backlog/new-feature/meta.md', '```\n1\n2\n3\n4\n5\n6\n```');
+  await until(`return document.querySelector('.feature-description pre')`);
+  // The pre's own padding and border show too.
+  const [height, lineHeight, box] = await run(`const m = document.querySelector('.feature-description'), s = getComputedStyle(m.querySelector('pre'));
+    return [m.offsetHeight, parseFloat(getComputedStyle(m.querySelector('code')).lineHeight),
+      ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'].reduce((sum, k) => sum + parseFloat(s[k]), 0)]`);
+  assert.ok(height < 5 * lineHeight + box, `height ${height}, line ${lineHeight}, box ${box}`);
+  write('Example-new-feature/backlog/new-feature/meta.md', '## Plan\n\n1\n2\n3\n4\n5\n6');
+  await until(`return document.querySelector('.feature-description h2')`);
+  const [height2, headLine, line] = await run(`const m = document.querySelector('.feature-description');
+    return [m.offsetHeight, parseFloat(getComputedStyle(m.querySelector('h2')).lineHeight), parseFloat(getComputedStyle(m.querySelector('p')).lineHeight)]`);
+  assert.ok(height2 < headLine + 4 * line, `height ${height2}, heading ${headLine}, line ${line}`);
+  await until(`return !document.querySelector('.description-toggle').hidden`);
+  write('Example-new-feature/backlog/new-feature/meta.md', Array.from({ length: 10 }, (_, i) => `Line ${i + 1}`).join('\n'));
+  await until(`return document.querySelector('.feature-description')?.textContent.includes('Line 10')`);
+});
+
+test('a feature saved as expanded opens expanded after a restart', async () => {
+  const config = readConfig();
+  config.views.Example.expanded = ['new-feature'];
+  writeFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), JSON.stringify(config));
+  await reload();
+  // The app restarts on the last shown feature, new-feature.
+  await until(`return document.querySelector('.description-toggle')?.textContent === 'Show less'`);
+  await run(`document.querySelector('.description-toggle').click()`);
+  await untilConfig(c => c.views?.Example?.expanded === undefined);
+  write('Example-new-feature/backlog/new-feature/meta.md', 'New feature plan');
+  write('Example-new-feature/backlog/new-feature/30-ui.md', phase(null, 'UI'));
+  await until(`return document.querySelector('.feature-description')?.textContent === 'New feature plan'`);
+});
+
 test('the app starts on the last shown project', async () => {
   await navigate('#/projects/Other');
   await until(`return document.getElementById('project-select').value === 'Other'`);
