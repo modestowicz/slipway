@@ -1,6 +1,6 @@
 # Slipway
 
-See `README.md` for the folder layout, file format and app. Keep the README up to date when behavior changes.
+See `README.md` for the folder layout, file format and app, and `CONTRIBUTING.md` for the code, tests and backend commands. Keep both up to date when behavior changes.
 
 ## Running in this container
 
