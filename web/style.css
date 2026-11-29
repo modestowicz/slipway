@@ -15,10 +15,10 @@
   --accent-btn-hover: var(--accent-hover);
   --accent-soft: rgb(91 95 240 / 0.1);
   --danger: #d23f31;
-  --todo: #8a92a6;
-  --inprogress: #e8a317;
-  --blocked: #d4523f;
-  --done: #22a06b;
+  --todo: #a3abc0;
+  --inprogress: #f5b625;
+  --blocked: #ee5a47;
+  --done: #20b874;
   --shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06);
   --shadow: 0 1px 3px rgb(16 24 40 / 0.08), 0 4px 12px rgb(16 24 40 / 0.05);
   --shadow-lg: 0 24px 48px -12px rgb(16 24 40 / 0.25);

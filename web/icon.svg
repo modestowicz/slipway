@@ -1,12 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <defs>
+    <clipPath id="c"><rect width="1024" height="1024" rx="230"/></clipPath>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#5b7cfa"/>
-      <stop offset="1" stop-color="#7c3aed"/>
+      <stop offset="0" stop-color="#6a6ef5"/>
+      <stop offset=".5" stop-color="#4a4ed8"/>
+      <stop offset="1" stop-color="#26278a"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="15" fill="url(#bg)"/>
-  <!-- An AI sparkle launching work down the slipway, top left to bottom right. -->
-  <path d="M27 27 L44 44 M28 44 H44 V28" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M18 8 Q20 16 28 18 Q20 20 18 28 Q16 20 8 18 Q16 16 18 8 Z" fill="#fff"/>
+  <!-- Phase cards (todo, in progress, blocked, done) stepping down the slipway. -->
+  <g clip-path="url(#c)">
+    <rect width="1024" height="1024" fill="url(#bg)"/>
+    <g fill="#100f4a" opacity=".22"><rect x="130" y="150" width="320" height="220" rx="44"/><rect x="386" y="406" width="320" height="220" rx="44"/><path d="M437.1,162.9 l256,256 L398.9,613.1 l-256,-256 Z"/></g>
+    <rect x="130" y="150" width="320" height="220" rx="44" fill="#a3abc0"/>
+    <rect x="130" y="150" width="320" height="110" rx="44" fill="#fff" opacity=".14"/>
+    <rect x="174" y="210" width="180" height="30" rx="15" fill="#fff" opacity=".95"/><rect x="174" y="270" width="120" height="30" rx="15" fill="#fff" opacity=".65"/>
+    <g fill="#100f4a" opacity=".22"><rect x="280" y="310" width="320" height="220" rx="44"/><rect x="536" y="566" width="320" height="220" rx="44"/><path d="M587.1,322.9 l256,256 L548.9,773.1 l-256,-256 Z"/></g>
+    <rect x="280" y="310" width="320" height="220" rx="44" fill="#f5b625"/>
+    <rect x="280" y="310" width="320" height="110" rx="44" fill="#fff" opacity=".14"/>
+    <rect x="324" y="370" width="180" height="30" rx="15" fill="#fff" opacity=".95"/><rect x="324" y="430" width="120" height="30" rx="15" fill="#fff" opacity=".65"/>
+    <g fill="#100f4a" opacity=".22"><rect x="430" y="470" width="320" height="220" rx="44"/><rect x="686" y="726" width="320" height="220" rx="44"/><path d="M737.1,482.9 l256,256 L698.9,933.1 l-256,-256 Z"/></g>
+    <rect x="430" y="470" width="320" height="220" rx="44" fill="#ee5a47"/>
+    <rect x="430" y="470" width="320" height="110" rx="44" fill="#fff" opacity=".14"/>
+    <rect x="474" y="530" width="180" height="30" rx="15" fill="#fff" opacity=".95"/><rect x="474" y="590" width="120" height="30" rx="15" fill="#fff" opacity=".65"/>
+    <g fill="#100f4a" opacity=".22"><rect x="580" y="630" width="320" height="220" rx="44"/><rect x="836" y="886" width="320" height="220" rx="44"/><path d="M887.1,642.9 l256,256 L848.9,1093.1 l-256,-256 Z"/></g>
+    <rect x="580" y="630" width="320" height="220" rx="44" fill="#20b874"/>
+    <rect x="580" y="630" width="320" height="110" rx="44" fill="#fff" opacity=".14"/>
+    <path d="M675,745 l55,55 l100,-105" fill="none" stroke="#fff" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>
