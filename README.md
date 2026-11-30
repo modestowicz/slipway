@@ -43,24 +43,35 @@ Slipway runs `git` for all repository changes, so git must be installed. It look
 
 ## Getting started
 
-1. On the first start, click the button to choose your **repos folder**: the folder that holds all your projects and their feature worktrees. Change it later with **Repos folder** in the header.
-2. Click **New project** to create a project, or use an existing repository in the repos folder (see [Folder layout](#folder-layout)).
-3. Set the **Terminal** field in the header to the command that starts your agent, for example `claude`.
+1. On the first start, click the button to choose your **repos folder**: the folder that holds all your projects and their feature worktrees. Change it later in [Preferences](#preferences).
+2. Click **New project** (the `+` next to the project picker) to create a project, or use an existing repository in the repos folder (see [Folder layout](#folder-layout)).
+3. Open **Preferences** and set the project's **Terminal command** to the command that starts your agent, for example `claude`.
 4. Click **New feature** in the sidebar, then **Terminal** to start the agent in the new worktree.
 
 ## Using the app
 
-### Header
+### Window and sidebar
 
-The header is the window's title bar: drag its empty space to move the window, and double-click it to maximize. It holds the **Project** and **Terminal** fields and the **New project**, **Instructions** and **Repos folder** buttons. On Windows and Linux, the window buttons (minimize, maximize, close) are at the right end of the header. On macOS, the native window buttons are at its left end.
+The sidebar runs the full window height. Its top row and the main area's top row are the window's title bar: drag their empty space to move the window, and double-click it to maximize. The sidebar's top row holds the Slipway logo and the **Preferences** button (sliders icon). On macOS, the native window buttons are at its left end and the logo is in a row below them. On Windows and Linux, the window buttons (minimize, maximize, close) are at the right end of the main area's top row, next to the feature title and the **Backlog** / **Terminal** switch.
+
+Below the logo is the project picker with the **New project** button (`+`). The sidebar and the title bar stay in place while the board scrolls.
 
 The window reopens at its last size, position and maximized state (on Wayland, not the position).
+
+### Preferences
+
+Click **Preferences** in the sidebar, or press Cmd+, on macOS and Ctrl+, elsewhere. It has two tabs:
+
+- **General**: the repos folder, with **Change** to pick another one (applies at once), and the terminal command of the open project (see [Terminal](#terminal)).
+- **Instructions**: the instructions for new features (see [Agent instructions](#agent-instructions)).
+
+**Save** stores the terminal command and the instructions; **Cancel** drops their changes.
 
 ### Sidebar
 
 The sidebar has two tabs:
 
-- **Backlog**: the open features, with their worktree paths and the **New feature** button.
+- **Backlog**: the **New feature** button and the open features, with their worktree paths. A dot shows each feature's status: blocked if the feature or any phase is invalid or any phase is blocked, else in progress if any phase is, done if all are, else to do.
 - **Archive**: the merged features, with their phase counts.
 
 ### Feature board
@@ -89,7 +100,7 @@ Errors, including git's messages, show in the form.
 
 ### Terminal
 
-Each project can have a terminal command, set in the **Terminal** field in the header (clear the field to remove it). In an open feature, the **Terminal** button replaces the board with a terminal that runs the command in the feature's worktree. **Backlog** switches back to the board.
+Each project can have a terminal command, set in **Preferences** > **General** (clear the field to remove it). In an open feature, the **Terminal** button replaces the board with a terminal that runs the command in the feature's worktree. Without a command, it shows **Set terminal command**, which opens Preferences. **Backlog** switches back to the board.
 
 - On macOS and Linux, the command runs through your login shell (`$SHELL -l -i -c '<command>'`), so your `PATH`, aliases and functions from `.zshrc` or `.bashrc` work. On Windows, it runs as `cmd /c <command>`.
 - Each feature has its own process. It keeps running while you look at the board or another feature, and the terminal keeps its screen and scroll position.
@@ -121,7 +132,7 @@ When Slipway creates a feature, or saves its description, it adds a block of ins
 
 The block runs from a `<!-- slipway -->` line to a `<!-- /slipway -->` line, and is added only once. To have it added again, delete the whole block. The block is not feature-specific: it is committed with the feature, so features created from `main` after the merge already have it.
 
-Click **Instructions** in the header to edit the text for new features. Check **Also replace them in all open features of all projects** to also update `CLAUDE.md` in every open feature. Merged features and the projects' main worktrees are left alone, and the changes are left uncommitted.
+Edit the text for new features in **Preferences** > **Instructions**. Check **Also replace them in all open features of all projects** to also update `CLAUDE.md` in every open feature. Merged features and the projects' main worktrees are left alone, and the changes are left uncommitted.
 
 ## Folder layout
 
@@ -196,7 +207,7 @@ Slipway never deletes projects or branches. The only folder it removes is a merg
 - Nothing checks the agent's backlog edits as it makes them: invalid files show only in the app.
 - Worktrees outside the repos folder, or not named `<Project>-<feature>`, are not found.
 - macOS asks for folder access the first time Slipway reads a repos folder under `~/Documents`, `~/Desktop` or `~/Downloads`. A sandboxed build (Mac App Store) cannot read arbitrary folders.
-- Windows 11 snap layouts do not show on hover of the maximize button. Double-clicking the header always maximizes, even when the macOS setting says minimize or do nothing.
+- Windows 11 snap layouts do not show on hover of the maximize button. Double-clicking the title bar always maximizes, even when the macOS setting says minimize or do nothing.
 - Reloading the window loses the terminal's screen. The process keeps running, and new output shows after you click **Terminal**.
 - A background process that keeps the terminal open delays the exit message until it ends.
 - There is no code signing, notarization or auto-update.

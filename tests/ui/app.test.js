@@ -122,27 +122,27 @@ test('the window opens at its saved size and position', async () => {
 });
 
 test('without a repos folder, shows the folder picker screen', async () => {
-  const text = await until(`return document.querySelector('main button')?.textContent`);
+  const text = await until(`return document.querySelector('.empty button')?.textContent`);
   assert.equal(text, 'Choose repos folder');
-  assert.equal(await run(`return document.getElementById('repo-dir').hidden`), true);
+  assert.equal(await run(`return document.getElementById('preferences').hidden`), false);
 });
 
 // Maximize and minimize need a window manager, which the test display may not have; close would end the session.
-test('the header is the title bar: no decorations, window buttons, a drag region', async () => {
+test('the top rows are the title bar: no decorations, window buttons, drag regions', async () => {
   assert.equal(await run('return window.__TAURI__.window.getCurrentWindow().isDecorated()'), false);
   assert.deepEqual(await run(`return [...document.querySelectorAll('.window-controls button')].map(b => [b.getAttribute('aria-label'), b.offsetWidth > 0])`),
     [['Minimize', true], ['Maximize', true], ['Close', true]]);
-  assert.equal(await run(`return document.querySelector('header').dataset.tauriDragRegion`), 'deep');
+  assert.deepEqual(await run(`return ['.sidebar-top', '.main-bar'].map(s => document.querySelector(s).dataset.tauriDragRegion)`), ['deep', 'deep']);
 });
 
-test('in a narrow window, the window buttons stay in view when the page scrolls', async () => {
+test('in a narrow window, the window buttons and the sidebar stay in view when the page scrolls', async () => {
   await wd('POST', `/session/${session}/window/rect`, { width: 700, height: 600 });
   try {
     await until('return innerWidth <= 760');
-    assert.equal(await run(`document.body.style.height = '3000px'; scrollTo(0, 500);
-      return document.querySelector('.window-controls').getBoundingClientRect().top`), 5);
+    assert.deepEqual(await run(`document.getElementById('content').style.height = '3000px'; scrollTo(0, 500);
+      return [document.querySelector('.window-controls'), document.getElementById('sidebar')].map(el => el.getBoundingClientRect().top)`), [12, 0]);
   } finally {
-    await run(`document.body.style.height = ''; scrollTo(0, 0)`);
+    await run(`document.getElementById('content').style.height = ''; scrollTo(0, 0)`);
     await wd('POST', `/session/${session}/window/rect`, { width: 1200, height: 800 });
   }
 });
@@ -151,26 +151,29 @@ test('with a repos folder, shows the first project and its first feature', async
   mkdirSync(join(configHome, 'com.modestowicz.slipway'), { recursive: true });
   writeFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), JSON.stringify({ repo_dir: repos }));
   await reload();
-  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'Broken'`);
+  await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'Broken'`);
   assert.equal(await run('return location.hash'), '#/projects/Example/features/broken');
   assert.deepEqual(await run(`return [...document.querySelectorAll('#project-select option')].map(o => o.value)`), ['Example', 'Other']);
   assert.deepEqual(await run(`return [...document.querySelectorAll('.features strong')].map(s => s.firstChild.textContent)`), ['Broken', 'New feature']);
+  // Broken has an empty meta.md, New feature an invalid phase.
+  assert.deepEqual(await run(`return [...document.querySelectorAll('.features .dot')].map(d => d.getAttribute('aria-label'))`), ['Blocked', 'Blocked']);
 });
 
-test('the logo is at the left end of the title bar, its top 3px above the window button icons', async () => {
-  const [logo, icon] = await run(`return [document.querySelector('header h1 img'), document.querySelector('#window-close svg')].map(el => { const { top, left } = el.getBoundingClientRect(); return { top, left }; })`);
-  assert.equal(logo.top, icon.top - 3);
-  assert.equal(logo.left, 15);
-  assert.equal(await run(`return document.querySelector('header h1').parentElement.className`), 'titlebar');
+test('the logo is in the sidebar\'s top row, and the window buttons at the right end of the main bar', async () => {
+  const [logo, row, buttons, bar] = await run(`return [document.querySelector('.brand img'), document.querySelector('.sidebar-top'),
+    document.querySelector('.window-controls'), document.querySelector('.main-bar')].map(el => el.getBoundingClientRect().toJSON())`);
+  assert.equal(await run(`return document.querySelector('.brand').parentElement.className`), 'sidebar-top');
+  assert.ok(logo.height >= 24, `height ${logo.height}`);
+  assert.ok(logo.top >= row.top && logo.bottom <= row.bottom, `logo ${logo.top}-${logo.bottom}, row ${row.top}-${row.bottom}`);
+  assert.ok(bar.right - buttons.right <= 12, `buttons end ${buttons.right}, bar ${bar.right}`);
 });
 
-test('the main bar is one line below the window buttons', async () => {
-  const [buttonsBottom, tops, centers] = await run(`
-    const rect = el => el.getBoundingClientRect();
-    const items = ['#project-select', '#terminal-command', '#new-project', '#repo-dir'].map(s => rect(document.querySelector(s)));
-    return [rect(document.querySelector('.window-controls')).bottom, items.map(r => r.top), items.map(r => r.top + r.height / 2)]`);
-  for (const top of tops) assert.ok(top >= buttonsBottom, `${top} >= ${buttonsBottom}`);
-  for (const center of centers) assert.ok(Math.abs(center - centers[0]) < 4, `centers ${centers}`);
+test('the project picker is on one line in the sidebar, and the title on one line with the window buttons', async () => {
+  const centers = selectors => run(`return arguments[0].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return r.top + r.height / 2; })`, selectors);
+  assert.equal(await run(`return ['#project-select', '#new-project'].every(s => document.querySelector('#sidebar ' + s))`), true);
+  for (const line of [await centers(['#project-select', '#new-project']), await centers(['.main-bar h2', '.window-controls'])]) {
+    assert.ok(Math.abs(line[0] - line[1]) < 2, `centers ${line}`);
+  }
 });
 
 test('an invalid feature shows an error icon with the error', async () => {
@@ -181,7 +184,7 @@ test('an invalid feature shows an error icon with the error', async () => {
 
 test('board puts phases in their status columns and invalid ones in Blocked', async () => {
   await navigate('#/projects/Example/features/new-feature');
-  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'New feature'`);
+  await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'New feature'`);
   assert.deepEqual(await board(), { todo: ['UI'], inprogress: ['Backend'], blocked: ['Bad'], done: ['Schema'] });
   assert.match(await run(`return document.querySelector('.column.blocked .error-icon').title`), /weird/);
   assert.equal(await run(`return document.querySelectorAll('.column:not(.blocked) .error-icon').length`), 0);
@@ -310,7 +313,7 @@ async function untilConfig(check) {
   }
   assert.fail(`config.json never matched: ${JSON.stringify(readConfig())}`);
 }
-const featureShown = title => until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === arguments[0]`, title);
+const featureShown = title => until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === arguments[0]`, title);
 
 test('a project opens on its last shown feature', async () => {
   await navigate('#/projects/Example/features/new-feature');
@@ -433,7 +436,7 @@ test('the Archive sidebar tab lists merged features and shows one in a read-only
   assert.equal(await run(`return document.querySelector('.features small').textContent`), '2 phases');
   // Second is `todo` in its file: a merged feature's phases are all Done.
   assert.deepEqual(await board(), { done: ['First', 'Second'] });
-  assert.equal(await run(`return document.querySelector('.feature-head h2').firstChild.textContent`), 'Old feature');
+  assert.equal(await run(`return document.querySelector('.main-bar h2').firstChild.textContent`), 'Old feature');
   assert.deepEqual(await run(`return ['edit-description', 'merge-feature', 'new-feature', 'show-terminal'].filter(id => document.getElementById(id))`), []);
   assert.equal(await run(`return document.getElementById('sidebar').hidden`), false);
 });
@@ -472,11 +475,15 @@ test('an unknown project in the hash falls back to the last shown project', asyn
   await until(`return location.hash === '#/projects/Example/archive/old-feature'`);
 });
 
-test('a repos folder that is gone still offers the Repos folder button', async () => {
+test('a repos folder that is gone still offers the Repos folder button in Preferences', async () => {
   writeFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), JSON.stringify({ repo_dir: join(repos, 'gone') }));
   await reload();
   await until(`return !document.getElementById('error').hidden`);
-  assert.equal(await run(`return document.getElementById('repo-dir').hidden`), false);
+  await run(`document.getElementById('preferences').click()`);
+  await until(`return document.getElementById('create').open`);
+  assert.equal(await run(`return document.querySelector('#create .repo-row .path').textContent`), join(repos, 'gone'));
+  assert.equal(await run(`return document.getElementById('repo-dir').textContent`), 'Change');
+  await run(`document.getElementById('create').close()`);
 });
 
 test('a feature name from an unknown project is not looked up in the fallback project', async () => {
@@ -541,7 +548,7 @@ test('the feature form derives the worktree from the name and refuses a name wit
   assert.equal(await run(`return document.querySelector('#create input[name=name]').value.length`), 100);
 
   await submitCreate('My new\tFeature! ', 'Plan');
-  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'My new Feature!'`);
+  await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'My new Feature!'`);
   assert.equal(await run('return location.hash'), '#/projects/Created/features/my-new-feature');
   assert.deepEqual(await sidebarFeatures(), ['My new Feature!']);
   assert.equal(readFileSync(join(repos, 'Created-my-new-feature/backlog/my-new-feature/meta.md'), 'utf8'), '# My new Feature!\n\nPlan');
@@ -552,7 +559,7 @@ test('the feature form shows the worktree path and creates a worktree on the boa
   await until(`return document.getElementById('create').open`);
   assert.equal(await typeName('First'), join(repos, 'Created-first'));
   await submitCreate('First', 'First plan');
-  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'First'`);
+  await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'First'`);
   assert.equal(await run('return location.hash'), '#/projects/Created/features/first');
   assert.equal(await run(`return document.querySelector('.feature-head p').textContent`), 'First plan');
   assert.deepEqual(await sidebarFeatures(), ['First', 'My new Feature!']);
@@ -570,10 +577,15 @@ test('Edit description rewrites the feature meta.md', async () => {
   assert.equal(readFileSync(join(repos, 'Created-first/backlog/first/meta.md'), 'utf8'), '# First\n\nSecond plan');
 });
 
-test('Instructions saves the CLAUDE.md block and replaces it in all open features', async () => {
-  await run(`document.getElementById('instructions').click()`);
+test('Preferences saves the CLAUDE.md block and replaces it in all open features', async () => {
+  await run(`document.getElementById('preferences').click()`);
   await until(`return document.getElementById('create').open`);
+  assert.equal(await run(`return document.querySelector('#create textarea').closest('[hidden]') !== null`), true);
   assert.match(await run(`return document.querySelector('#create textarea').value`), /^## Backlog\n/);
+  // Empty instructions on the hidden tab: Save shows that tab instead of doing nothing.
+  await run(`document.querySelector('#create textarea').value = ''; document.querySelector('#create button[type=submit]').click()`);
+  await until(`return document.getElementById('prefs-instructions').getAttribute('aria-pressed') === 'true'`);
+  assert.equal(await run(`return document.getElementById('create').open`), true);
   await run(`const f = document.querySelector('#create form');
     f.instructions.value = '## Custom\\n';
     f.apply.checked = true;
@@ -652,14 +664,27 @@ const screen = () => run(`return [...document.querySelectorAll('.terminal .xterm
 const untilScreen = (line, count = 1) => until(`return [...document.querySelectorAll('.terminal .xterm-rows > div')]
   .filter(r => r.textContent.trimEnd() === arguments[0]).length === arguments[1]`, line, count);
 
-test('the header field saves the terminal command and shows the Terminal button', async () => {
+test('Ctrl+, opens Preferences on General', async () => {
   await navigate('#/projects/Example/features/new-feature');
-  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'New feature'`);
-  assert.equal(await run(`return document.getElementById('show-terminal')`), null);
-  await run(`const c = document.getElementById('terminal-command');
-    c.value = 'pwd; echo ready; cat; exit 3';
-    c.dispatchEvent(new Event('change'))`);
-  await until(`return document.getElementById('show-terminal')`);
+  await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'New feature'`);
+  await run(`document.getElementById('project-select').focus()`);
+  await type([CTRL, ',']);
+  await until(`return document.getElementById('create').open && document.querySelector('#create .preferences')`);
+  assert.equal(await run(`return document.getElementById('prefs-general').getAttribute('aria-pressed')`), 'true');
+  assert.equal(await run(`return document.getElementById('terminal-command').value`), '');
+  await run(`document.getElementById('create').close()`);
+});
+
+test('Terminal without a command opens Preferences, whose Save stores the command and starts it', async () => {
+  await run(`document.getElementById('show-terminal').click()`);
+  await until(`return document.getElementById('set-terminal-command')`);
+  assert.match(await run(`return document.querySelector('#content .empty p').textContent`), /^No terminal command for Example\.$/);
+  assert.equal(await run(`return document.querySelector('.terminal')`), null);
+  await run(`document.getElementById('set-terminal-command').click()`);
+  await until(`return document.activeElement?.id === 'terminal-command'`);
+  await run(`document.getElementById('terminal-command').value = 'pwd; echo ready; cat; exit 3';
+    document.querySelector('#create button[type=submit]').click()`);
+  await until(`return !document.getElementById('create').open && document.querySelector('.terminal')`);
   const config = JSON.parse(readFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), 'utf8'));
   assert.deepEqual(config.terminal_commands, { Example: 'pwd; echo ready; cat; exit 3' });
 });
@@ -672,6 +697,10 @@ test('Terminal runs the command in the feature worktree and echoes typed input',
   await type('hello', ENTER);
   // Once from the PTY echo, once from cat.
   await untilScreen('hello', 2);
+  // Ctrl+, from the focused terminal opens Preferences and does not reach the process.
+  await type([CTRL, ',']);
+  await until(`return document.getElementById('create').open`);
+  await run(`document.getElementById('create').close()`);
 });
 
 test('switching to the backlog and back keeps the process and its output', async () => {
@@ -688,7 +717,7 @@ test('exit shows the code, and Terminal starts a new process', async () => {
   await untilScreen('[process exited with code 3]');
   // A re-render of the exited terminal, here from switching features, does not start it again.
   await navigate('#/projects/Example/features/broken');
-  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'Broken'`);
+  await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'Broken'`);
   await navigate('#/projects/Example/features/new-feature');
   await until(`return document.querySelector('.terminal')`);
   await new Promise(r => setTimeout(r, 500));
@@ -709,7 +738,7 @@ const untilTopShown = () => until(`return document.querySelector('.terminal .xte
 const scrollTerminal = top => run(`const v = document.querySelector('.terminal .xterm-viewport'); v.scrollTop = arguments[0] ?? v.scrollHeight`, top);
 const awayAndBack = async (whileAway = async () => {}) => {
   await navigate('#/projects/Example/features/broken');
-  await until(`return document.querySelector('.feature-head h2')?.firstChild.textContent === 'Broken'`);
+  await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'Broken'`);
   await whileAway();
   await navigate('#/projects/Example/features/new-feature');
   await until(`return document.querySelector('.terminal')`);

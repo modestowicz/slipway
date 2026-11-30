@@ -359,7 +359,9 @@ fn list_features(app: AppHandle, project: String) -> Result<Vec<Value>, String> 
     Ok(features
         .into_iter()
         .map(|f| {
-            let mut v = json!({"name": f.name, "title": f.title, "description": f.description, "path": f.path});
+            // Phase statuses only, for the sidebar's status dot.
+            let phases: Vec<Value> = f.phases.iter().map(|p| json!({"status": p.status, "error": p.error})).collect();
+            let mut v = json!({"name": f.name, "title": f.title, "description": f.description, "path": f.path, "phases": phases});
             if let Some(e) = f.error {
                 v["error"] = e.into();
             }

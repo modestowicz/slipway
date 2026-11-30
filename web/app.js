@@ -3,13 +3,15 @@ import * as api from './api.js';
 const STATUSES = ['todo', 'inprogress', 'blocked', 'done'];
 const LABELS = { todo: 'To do', inprogress: 'In progress', blocked: 'Blocked', done: 'Done' };
 
-// The header is the title bar: macOS draws its own window buttons over its left end, so the logo moves to the row below; other platforms get the app's buttons.
-if (navigator.userAgent.includes('Mac')) {
-  document.documentElement.classList.add('mac');
-  document.querySelector('.bar').prepend(document.querySelector('header h1'));
-}
-
 const $ = id => document.getElementById(id);
+
+// The top rows are the title bar. macOS draws its window buttons over the sidebar's top row, so the brand gets its own row below; other platforms get the app's buttons at the right end of the main bar.
+const mac = navigator.userAgent.includes('Mac');
+if (mac) {
+  document.documentElement.classList.add('mac');
+  document.querySelector('.sidebar-top').after(h('div', { class: 'brand-row', 'data-tauri-drag-region': 'deep' }, document.querySelector('.brand')));
+}
+$('preferences').title = `Preferences (${mac ? '⌘,' : 'Ctrl+,'})`;
 
 const state = { repoDir: null, projects: [], project: null, tab: 'board', features: [], feature: null, archive: [] };
 let loadSeq = 0;
@@ -34,6 +36,16 @@ const md = new marked.Marked({ breaks: true, renderer: {
   image: ({ text }) => escape(text),
   link({ href, tokens }) { return `<a title="${escape(href)}">${this.parser.parseInline(tokens)}</a>`; },
 } });
+// A 16px stroke icon from its SVG shapes, decorative next to its label.
+const icon = shapes => h('template', { innerHTML: `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${shapes}</svg>` }).content.firstChild;
+const ICONS = {
+  backlog: '<rect x="2" y="3" width="3.2" height="10" rx="1"/><rect x="6.4" y="3" width="3.2" height="7" rx="1"/><rect x="10.8" y="3" width="3.2" height="5" rx="1"/>',
+  terminal: '<path d="M3 5l3 3-3 3M8 11h5"/>',
+  edit: '<path d="M10.5 2.5l3 3L6 13H3v-3z"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
+  merge: '<circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="6.5" r="1.5"/><path d="M4 5v6M12 8c0 2.5-3 3-6.5 3.5"/>',
+};
+
 const markdown = (text, cls = '') => h('div', { class: `markdown ${cls}`.trim(), innerHTML: md.parse(text.trim()).trim() });
 
 // Valid names need no URL encoding: [A-Za-z0-9._-] only.
@@ -114,7 +126,7 @@ function showTerminal(show) {
   }
   render();
   // Queued after the render's attach, which opens the terminal.
-  if (show) queueMicrotask(() => terminalFor(state.project.name, state.feature.name).term.focus());
+  if (show && state.project.terminal_command) queueMicrotask(() => terminalFor(state.project.name, state.feature.name).term.focus());
 }
 
 // The exit code itself comes through the output channel, after the last output.
@@ -202,14 +214,16 @@ function savePhase(file) {
   saveView(api.setOpenPhase(state.project.name, state.feature.name, file));
 }
 
-async function pickRepoDir() {
+// Resolves to the new path, or undefined when cancelled or failed. onError: where the failure shows.
+async function pickRepoDir(onError = showError) {
   try {
     const path = await api.pickFolder();
     if (!path) return;
     await api.setRepoDir(path);
     go();
+    return path;
   } catch (err) {
-    showError(`Could not set the repos folder: ${message(err)}`);
+    onError(`Could not set the repos folder: ${message(err)}`);
   }
 }
 
@@ -319,35 +333,88 @@ function openEditDescription() {
   dialog.showModal();
 }
 
-// The CLAUDE.md block for new features; optionally written to every open feature of every project.
-async function openInstructions() {
-  let text;
-  try {
-    text = await api.getInstructions();
-  } catch (err) {
-    return showError(`Could not read the instructions: ${message(err)}`);
-  }
-  const instructions = h('textarea', { name: 'instructions', rows: 20, required: true, spellcheck: false, value: text });
+// General: the repos folder (applied at once) and the open project's terminal command. Instructions: the CLAUDE.md block for new features, optionally written to every open feature of every project.
+let preferencesOpening = false;
+async function openPreferences(tab = 'general') {
+  // A second Ctrl+, while the first one still reads would replace its form.
+  if (preferencesOpening) return;
+  preferencesOpening = true;
+  const project = state.project?.name;
+  const savedCommand = state.project?.terminal_command ?? '';
+  let savedText = null;
+  let readError = null;
+  // The repos folder is read again: a load that failed, for example on a folder that is gone, leaves it out of the state.
+  const [repoDir] = await Promise.all([
+    api.getRepoDir().catch(() => state.repoDir),
+    api.getInstructions().then(text => { savedText = text; }, err => { readError = `Could not read the instructions: ${message(err)}`; }),
+  ]).finally(() => { preferencesOpening = false; });
+  const dir = h('code', { class: 'path' }, repoDir ?? 'Not set');
+  let command = project && h('input', { id: 'terminal-command', name: 'command', autocomplete: 'off', spellcheck: false, value: savedCommand });
+  // Hidden on the other tab, so an empty text there would block Save without a message: show it.
+  const instructions = h('textarea', { name: 'instructions', rows: 20, required: true, spellcheck: false, value: savedText ?? '', oninvalid: () => show('instructions') });
   const apply = h('input', { type: 'checkbox', name: 'apply' });
   const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
   const submit = h('button', { type: 'submit', class: 'primary' }, 'Save');
   const dialog = $('create');
+  const showFormError = text => { error.textContent = text; error.hidden = false; };
+  async function changeRepoDir() {
+    error.hidden = true;
+    const path = await pickRepoDir(showFormError);
+    if (!path) return;
+    dir.textContent = path;
+    // The open project may not be in the new folder: its command field goes.
+    command?.closest('label').remove();
+    command = null;
+  }
+
+  const panels = {
+    general: h('div', { class: 'prefs-tab' },
+      h('div', { class: 'field' }, h('span', {}, 'Repos folder'),
+        h('div', { class: 'repo-row' }, dir,
+          h('button', { type: 'button', id: 'repo-dir', onclick: changeRepoDir }, 'Change'))),
+      command && h('label', {}, h('span', {}, `Terminal command for ${project}`), command,
+        h('small', { class: 'hint' }, 'Runs in the feature\'s worktree, for example ', h('code', {}, 'claude')))),
+    instructions: h('div', { class: 'prefs-tab' }, readError
+      ? h('p', { class: 'form-error' }, readError)
+      : [h('label', {}, h('span', {}, 'Added to CLAUDE.md in new features'), instructions),
+        h('label', { class: 'check' }, apply, h('span', {}, 'Also replace them in all open features of all projects'))]),
+  };
+  const buttons = Object.fromEntries(Object.keys(panels).map(name =>
+    [name, h('button', { type: 'button', id: `prefs-${name}`, onclick: () => show(name) }, name === 'general' ? 'General' : 'Instructions')]));
+  function show(name) {
+    for (const [key, panel] of Object.entries(panels)) {
+      panel.hidden = key !== name;
+      buttons[key].classList.toggle('selected', key === name);
+      buttons[key].setAttribute('aria-pressed', key === name);
+    }
+  }
+  show(tab);
 
   async function save(e) {
     e.preventDefault();
     error.hidden = true;
     submit.disabled = true;
+    const commandChanged = command && command.value !== savedCommand;
     try {
-      const { errors } = await api.setInstructions(instructions.value, apply.checked);
-      if (!errors.length) {
-        if (form.isConnected) dialog.close();
-        return;
+      if (commandChanged) await api.setTerminalCommand(project, command.value);
+      if (!readError && (instructions.value !== savedText || apply.checked)) {
+        const { errors } = await api.setInstructions(instructions.value, apply.checked);
+        if (errors.length) {
+          // The text is saved and the other features are updated: only the failed ones are left to report.
+          const failed = `Saved, but these features were not updated:\n${errors.join('\n')}`;
+          if (commandChanged) load();
+          if (!form.isConnected) return showError(failed);
+          return showFormError(failed);
+        }
       }
-      // The text is saved and the other features are updated: only the failed ones are left to report.
-      const failed = `Saved, but these features were not updated:\n${errors.join('\n')}`;
-      if (!form.isConnected) return showError(failed);
-      error.textContent = failed;
-      error.hidden = false;
+      if (form.isConnected) dialog.close();
+      if (commandChanged) {
+        await load();
+        // From Set terminal command: the terminal now runs, so typing goes to it.
+        if (state.feature && terminalShown.has(featureKey(project, state.feature.name)) && state.project?.terminal_command) {
+          queueMicrotask(() => terminals.get(featureKey(project, state.feature.name))?.term.focus());
+        }
+      }
     } catch (err) {
       if (!form.isConnected) return showError(message(err));
       error.textContent = message(err);
@@ -357,10 +424,10 @@ async function openInstructions() {
     }
   }
 
-  const form = h('form', { class: 'create instructions', onsubmit: save },
-    h('h2', {}, 'Claude Code instructions'),
-    h('label', {}, h('span', {}, 'Added to CLAUDE.md in new features'), instructions),
-    h('label', { class: 'check' }, apply, h('span', {}, 'Also replace them in all open features of all projects')),
+  const form = h('form', { class: 'create preferences', onsubmit: save },
+    h('h2', {}, 'Preferences'),
+    h('div', { class: 'view-switch prefs-tabs', role: 'group', 'aria-label': 'Section' }, Object.values(buttons)),
+    Object.values(panels),
     error,
     h('div', { class: 'actions' },
       h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'),
@@ -427,10 +494,15 @@ function openMerge() {
 // --- Render ---
 
 let projectOptionsKey = '';
+// The feature the last render showed, so a focused button is restored only on the same feature.
+let renderedKey = '';
+const viewKey = () => (state.project && state.feature ? phaseKey() : '');
 
 function render() {
   // A re-render moves the terminal element, which drops its focus: give it back.
   const focused = document.activeElement;
+  const sameView = renderedKey === viewKey();
+  renderedKey = viewKey();
   renderHeader();
   renderSidebar();
   renderMain();
@@ -444,6 +516,9 @@ function render() {
     document.querySelector(`#sidebar a[href="${focused.getAttribute('href')}"]`)?.focus();
   } else if (focused?.matches('.card')) {
     [...document.querySelectorAll('.card')].find(c => c.dataset.file === focused.dataset.file)?.focus();
+  } else if (focused?.id && sameView) {
+    // A rebuilt button, such as the view switch or New feature.
+    $(focused.id)?.focus();
   }
 }
 
@@ -457,23 +532,7 @@ function renderHeader() {
   }
   select.value = state.project?.name ?? '';
   select.disabled = !state.project;
-  $('repo-dir').hidden = !state.repoDir;
   $('new-project').hidden = !state.repoDir;
-  $('instructions').hidden = !state.repoDir;
-  $('repo-dir').title = state.repoDir ?? '';
-  const command = $('terminal-command');
-  command.parentElement.hidden = !state.project;
-  // Leave the field alone while the user types in it.
-  if (document.activeElement !== command) command.value = state.project?.terminal_command ?? '';
-}
-
-async function saveTerminalCommand() {
-  try {
-    await api.setTerminalCommand(state.project.name, $('terminal-command').value);
-    load();
-  } catch (err) {
-    showError(`Could not save the terminal command: ${message(err)}`);
-  }
 }
 
 function errorIcon(error) {
@@ -482,35 +541,45 @@ function errorIcon(error) {
 
 function renderSidebar() {
   const { project, tab, features, archive, feature } = state;
-  $('sidebar').hidden = !project;
-  if (!project) return $('sidebar').replaceChildren();
+  if (!project) return $('sidebar-body').replaceChildren();
   const archived = tab === 'archive';
   // Merged features all live in main, so the phase count tells them apart better than the path.
   const item = (f, href, detail) => h('li', { class: f.name === feature?.name ? 'selected' : '' },
-    h('a', { href }, h('strong', {}, f.title, errorIcon(f.error)), h('small', {}, detail)));
-  $('sidebar').replaceChildren(
+    h('a', { href }, !archived && statusDot(featureStatus(f)), h('strong', {}, f.title, errorIcon(f.error)), h('small', { title: detail }, detail)));
+  $('sidebar-body').replaceChildren(
     h('nav', { class: 'sidebar-tabs' },
-      h('a', { href: projectHash(project.name), class: archived ? '' : 'selected' }, 'Backlog'),
-      h('a', { href: archiveHash(project.name), class: archived ? 'selected' : '' }, 'Archive')),
-    archived ? '' : h('div', { class: 'sidebar-head' }, h('h2', {}, 'Features'),
-      h('button', { type: 'button', id: 'new-feature', onclick: () => openCreate('feature') }, 'New feature')),
+      h('a', { href: projectHash(project.name), class: archived ? '' : 'selected', ...(!archived && { 'aria-current': 'page' }) }, 'Backlog'),
+      h('a', { href: archiveHash(project.name), class: archived ? 'selected' : '', ...(archived && { 'aria-current': 'page' }) }, 'Archive')),
+    ...(archived ? [] : [
+      h('button', { type: 'button', id: 'new-feature', class: 'primary', onclick: () => openCreate('feature') }, icon(ICONS.plus), 'New feature'),
+      h('h2', { class: 'sidebar-label' }, 'Features')]),
     h('ul', { class: 'features' }, archived
       ? archive.map(f => item(f, archiveHash(project.name, f.name), `${f.phases.length} ${f.phases.length === 1 ? 'phase' : 'phases'}`))
       : features.map(f => item(f, featureHash(project.name, f.name), f.path))),
   );
 }
 
+// Blocked if the feature or any phase is invalid or any phase is blocked, else in progress if any is, done if all are, else to do.
+function featureStatus(f) {
+  if (f.error || f.phases.some(p => p.status === 'blocked' || p.error)) return 'blocked';
+  if (f.phases.some(p => p.status === 'inprogress')) return 'inprogress';
+  return f.phases.length && f.phases.every(p => p.status === 'done') ? 'done' : 'todo';
+}
+
+const statusDot = status => h('span', { class: `dot ${status}`, role: 'img', 'aria-label': LABELS[status], title: LABELS[status] });
+
 function renderMain() {
   const { repoDir, project } = state;
+  $('main-title').replaceChildren();
   if (!repoDir) {
-    return $('main').replaceChildren(h('div', { class: 'empty' },
+    return $('content').replaceChildren(h('div', { class: 'empty' },
       h('p', {}, 'Pick the folder that holds your project repos and feature worktrees.'),
       h('button', { type: 'button', class: 'primary', onclick: pickRepoDir }, 'Choose repos folder')));
   }
   if (!project) {
-    return $('main').replaceChildren(h('div', { class: 'empty' }, h('p', {}, `No projects in ${repoDir}.`)));
+    return $('content').replaceChildren(h('div', { class: 'empty' }, h('p', {}, `No projects in ${repoDir}.`)));
   }
-  $('main').replaceChildren(...renderBoard());
+  $('content').replaceChildren(...renderBoard());
 }
 
 function renderBoard() {
@@ -518,19 +587,23 @@ function renderBoard() {
   const archived = tab === 'archive';
   if (!feature) return [h('div', { class: 'empty' }, h('p', {}, archived ? 'No merged features yet.' : 'No open features in this project.'))];
   // A merged feature is read-only and has no worktree to run a terminal in.
-  const hasCommand = !archived && !!project.terminal_command;
-  const terminal = hasCommand && terminalShown.has(featureKey(project.name, feature.name));
+  const terminal = !archived && terminalShown.has(featureKey(project.name, feature.name));
+  $('main-title').replaceChildren(
+    h('h2', { title: feature.title }, feature.title, errorIcon(feature.error)),
+    !archived ? h('div', { class: 'view-switch', role: 'group' },
+      h('button', { type: 'button', id: 'show-backlog', class: terminal ? '' : 'selected', 'aria-pressed': !terminal, onclick: () => showTerminal(false) }, icon(ICONS.backlog), 'Backlog'),
+      h('button', { type: 'button', id: 'show-terminal', class: terminal ? 'selected' : '', 'aria-pressed': terminal, onclick: () => showTerminal(true) }, icon(ICONS.terminal), 'Terminal')) : '');
   const head = h('div', { class: 'feature-head' },
-    h('div', { class: 'feature-title' },
-      h('h2', {}, feature.title, errorIcon(feature.error)),
-      hasCommand && h('div', { class: 'view-switch', role: 'group' },
-        h('button', { type: 'button', id: 'show-backlog', class: terminal ? '' : 'selected', onclick: () => showTerminal(false) }, 'Backlog'),
-        h('button', { type: 'button', id: 'show-terminal', class: terminal ? 'selected' : '', onclick: () => showTerminal(true) }, 'Terminal'))),
     h('code', {}, feature.path),
     !terminal && feature.description && renderDescription(project.name, feature.name, feature.description),
     !terminal && !archived && h('div', { class: 'feature-actions' },
-      h('button', { type: 'button', id: 'edit-description', onclick: openEditDescription }, 'Edit description'),
-      h('button', { type: 'button', id: 'merge-feature', onclick: openMerge, disabled: !!mergeBlocker(feature), title: mergeBlocker(feature) ?? '' }, 'Merge')));
+      h('button', { type: 'button', id: 'edit-description', onclick: openEditDescription }, icon(ICONS.edit), 'Edit description'),
+      h('button', { type: 'button', id: 'merge-feature', onclick: openMerge, disabled: !!mergeBlocker(feature), title: mergeBlocker(feature) ?? '' }, icon(ICONS.merge), 'Merge')));
+  if (terminal && !project.terminal_command) {
+    return [head, h('div', { class: 'empty' },
+      h('p', {}, 'No terminal command for ', h('code', {}, project.name), '.'),
+      h('button', { type: 'button', id: 'set-terminal-command', class: 'primary', onclick: () => openPreferences().then(() => $('terminal-command')?.focus()) }, 'Set terminal command'))];
+  }
   if (terminal) {
     const t = terminalFor(project.name, feature.name);
     queueMicrotask(() => attachTerminal(project.name, feature.name));
@@ -662,10 +735,15 @@ function renderCard(phase) {
 // --- Wiring ---
 
 $('project-select').addEventListener('change', e => go(projectHash(e.target.value)));
-$('repo-dir').addEventListener('click', pickRepoDir);
 $('new-project').addEventListener('click', () => openCreate('project'));
-$('instructions').addEventListener('click', openInstructions);
-$('terminal-command').addEventListener('change', saveTerminalCommand);
+$('preferences').addEventListener('click', () => openPreferences());
+// Capture phase: the focused terminal would take the key otherwise.
+addEventListener('keydown', e => {
+  if (e.key !== ',' || !(mac ? e.metaKey : e.ctrlKey) || $('create').open) return;
+  e.preventDefault();
+  e.stopPropagation();
+  openPreferences();
+}, true);
 $('window-minimize').addEventListener('click', api.minimizeWindow);
 $('window-maximize').addEventListener('click', api.toggleMaximizeWindow);
 $('window-close').addEventListener('click', api.closeWindow);

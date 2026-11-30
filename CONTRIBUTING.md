@@ -31,7 +31,7 @@ UI tests run only on Linux (WebKitGTK). WKWebView (macOS) and WebView2 (Windows)
 Cargo.toml             # workspace: crates/*, src-tauri
 crates/slipway-core/   # names, phase parsing, validation, scan, atomic write, CLAUDE.md instructions, git create, watcher; no Tauri
 src-tauri/             # Tauri v2 app: config file, commands over slipway-core, `change` event, terminals (portable-pty)
-                       # tauri.macos.conf.json: native title bar over the header on macOS, replacing the window settings
+                       # tauri.macos.conf.json: native window buttons over the sidebar's top row on macOS, replacing the window settings
 web/index.html         # single page, loaded by the app; no build step
 web/app.js             # UI state, routes, sidebar, board, create forms, terminal view
 web/api.js             # the only module that talks to the backend (invoke, listen, dialog, channels)
@@ -99,7 +99,7 @@ Callable from the devtools console with `window.__TAURI__.core.invoke(name, args
 | `terminal_write` | `project, feature, data` | sends input bytes (an array of numbers) to the process |
 | `terminal_resize` | `project, feature, cols, rows` | resizes the PTY |
 | `create_project` | `name, description` | path of the new repo; error if the folder exists |
-| `list_features` | `project` | open features `[{name, title, description, path, error?}]`; `title` is the feature's name, `name` its folder; drops the saved feature, phases and expanded state of features no longer open (merged or removed) |
+| `list_features` | `project` | open features `[{name, title, description, path, error?, phases: [{status, error}]}]`; `title` is the feature's name, `name` its folder; drops the saved feature, phases and expanded state of features no longer open (merged or removed) |
 | `create_feature` | `project, name, title, description` | path of the new worktree, with `# <title>` in `meta.md` and the `CLAUDE.md` instructions; error if the folder or branch exists, the title is empty, over 100 characters or not one line, or the description is empty |
 | `get_feature` | `project, feature` | open feature with `title`, `open_phase?` (the saved open phase's file), `description_expanded?` (true when its description was left expanded) and `phases: [{file, name, description, status, updated_at, error?}]` in order |
 | `set_feature_description` | `project, feature, description` | rewrites the open feature's `meta.md`, keeping its title heading, and adds the `CLAUDE.md` instructions if missing; error if the description is empty |
