@@ -1,0 +1,56 @@
+# Builds the phone PWA and publishes `web/` and `phone/` to GitHub Pages, so the app is at `<site>/phone/`.
+name: Phone
+
+on:
+  push:
+    branches: [main]
+    paths: [phone/**, web/**, crates/slipway-link/**, Cargo.toml, Cargo.lock, .cargo/**, package.json, package-lock.json, .github/workflows/phone.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  WASM_BINDGEN_VERSION: 0.2.130 # same as `wasm-bindgen` in Cargo.lock
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+      - id: wasm-bindgen
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-${{ runner.os }}-${{ env.WASM_BINDGEN_VERSION }}
+      - if: steps.wasm-bindgen.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
+      - run: sudo apt-get update && sudo apt-get install -y clang # ring compiles C for wasm32
+      - run: npm ci # binaryen's wasm-opt
+      - run: npm run build:phone
+      - run: sed -i "s/^const VERSION = 'dev';/const VERSION = '${GITHUB_SHA::7}';/" phone/sw.js && grep -q "^const VERSION = '${GITHUB_SHA::7}';" phone/sw.js
+      - run: mkdir _site && cp -r web phone _site/ && rm -rf _site/phone/wasm
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}phone/
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -17,6 +17,13 @@ export const getArchive = project => invoke('get_archive', { project });
 export const getInstructions = () => invoke('get_instructions');
 // Resolves to {updated, errors}: with apply, the open features whose CLAUDE.md block was replaced, and the failures.
 export const setInstructions = (text, apply) => invoke('set_instructions', { text, apply });
+// Resolves to {url, svg, ttl}: the pairing URL, its QR code as SVG text, and its validity in seconds.
+export const phonePair = () => invoke('phone_pair');
+// Resolves to [{id, name, paired_at}], paired_at in seconds since the epoch.
+export const listDevices = () => invoke('list_devices');
+export const unpairDevice = id => invoke('unpair_device', { id });
+// Calls back with {id, name} when a phone pairs.
+export const onPhonePaired = callback => window.__TAURI__.event.listen('phone_paired', e => callback(e.payload));
 export const mergeFeature = (project, feature) => invoke('merge_feature', { project, feature });
 
 export const setTerminalCommand = (project, command) => invoke('set_terminal_command', { project, command });

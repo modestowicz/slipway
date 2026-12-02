@@ -52,7 +52,7 @@ Slipway runs `git` for all repository changes, so git must be installed. It look
 
 ### Window and sidebar
 
-The sidebar runs the full window height. Its top row and the main area's top row are the window's title bar: drag their empty space to move the window, and double-click it to maximize. The sidebar's top row holds the Slipway logo and the **Preferences** button (sliders icon). On macOS, the native window buttons are at its left end and the logo is in a row below them. On Windows and Linux, the window buttons (minimize, maximize, close) are at the right end of the main area's top row, next to the feature title and the **Backlog** / **Terminal** switch.
+The sidebar runs the full window height. Its top row and the main area's top row are the window's title bar: drag their empty space to move the window, and double-click it to maximize. The sidebar's top row holds the Slipway logo, the **Phone** button (phone icon, see [Phone](#phone)) and the **Preferences** button (sliders icon). On macOS, the native window buttons are at its left end and the logo is in a row below them. On Windows and Linux, the window buttons (minimize, maximize, close) are at the right end of the main area's top row, next to the feature title and the **Backlog** / **Terminal** switch.
 
 Below the logo is the project picker with the **New project** button (`+`). The sidebar and the title bar stay in place while the board scrolls.
 
@@ -104,8 +104,22 @@ Each project can have a terminal command, set in **Preferences** > **General** (
 
 - On macOS and Linux, the command runs through your login shell (`$SHELL -l -i -c '<command>'`), so your `PATH`, aliases and functions from `.zshrc` or `.bashrc` work. On Windows, it runs as `cmd /c <command>`.
 - Each feature has its own process. It keeps running while you look at the board or another feature, and the terminal keeps its screen and scroll position.
+- Slipway keeps the last 256 KiB of output. After a window reload, **Terminal** reattaches to the running process and replays it, so the earlier screen shows again.
 - When the process exits, the terminal shows the exit code. Click **Terminal** to start a new process.
 - All processes are stopped when Slipway quits.
+
+### Phone
+
+**Phone** in the sidebar pairs a phone, so it can list projects and features, create features and use feature terminals. Slipway runs an [iroh](https://iroh.computer) endpoint; the phone app dials it end-to-end encrypted, through a relay (n0's public relays by default).
+
+- The dialog shows a QR code and its URL, `<phone app URL>#pair=<ticket>`. The ticket holds the desktop's endpoint ID, its relay URL and a one-time secret, valid for 10 minutes; the QR code is replaced when it expires while the dialog is open. Each open makes a new pairing and invalidates the previous one. Scan it with the phone camera, install the app, then scan again from the app.
+- **Paired phones** lists each phone's name and pairing date. **Unpair** (after a confirmation) removes it and closes its connections.
+- A phone can list projects, features and the archive, create features, and open feature terminals. A phone terminal is one more viewer of the feature's process: it can start the project's terminal command and type into it, so a paired phone can run anything the terminal can.
+- The endpoint starts with Slipway when a phone is paired, else on the first **Phone** open. A failed start shows in the dialog and is retried on the next open.
+- The endpoint's key is in `phone.key` in the app config folder; the phones know the desktop by it. A broken key file is an error in the dialog, not replaced, since a new key unpairs every phone: delete it by hand to start over.
+- `relay_url` in the config sets your own `iroh-relay` instead of n0's. Finding the desktop's relay still goes through n0's address lookup (`dns.iroh.link`).
+
+**Security**: anyone who sees the QR code within its 10 minutes can pair, and a paired phone can run commands in feature terminals. Unpair phones you no longer use. The relay sees only encrypted traffic.
 
 ### Merging a feature
 
@@ -190,7 +204,7 @@ Invalid files are never hidden: they show with an error icon next to the title (
 
 ## Configuration
 
-Slipway stores its settings in `config.json` in the app config folder (on Linux `~/.config/com.modestowicz.slipway/`): the repos folder, the terminal commands, your edited instructions and the last view. The terminal command is per machine, so it is not stored in the project. Slipway reads the file on every action, so a hand edit applies at once.
+Slipway stores its settings in `config.json` in the app config folder (on Linux `~/.config/com.modestowicz.slipway/`): the repos folder, the terminal commands, your edited instructions, the last view and the paired phones. The terminal command is per machine, so it is not stored in the project. Slipway reads the file on every action, so a hand edit applies at once.
 
 ## What Slipway changes on disk
 
@@ -208,8 +222,9 @@ Slipway never deletes projects or branches. The only folder it removes is a merg
 - Worktrees outside the repos folder, or not named `<Project>-<feature>`, are not found.
 - macOS asks for folder access the first time Slipway reads a repos folder under `~/Documents`, `~/Desktop` or `~/Downloads`. A sandboxed build (Mac App Store) cannot read arbitrary folders.
 - Windows 11 snap layouts do not show on hover of the maximize button. Double-clicking the title bar always maximizes, even when the macOS setting says minimize or do nothing.
-- Reloading the window loses the terminal's screen. The process keeps running, and new output shows after you click **Terminal**.
+- The replay after a window reload holds only the last 256 KiB of output, so terminal modes a program set before that (bracketed paste, mouse tracking, cursor keys) are lost until the program sets them again.
 - A background process that keeps the terminal open delays the exit message until it ends.
+- The phone always goes through a relay (a browser cannot dial IP addresses), so it needs internet on both ends, and finding the desktop depends on n0's address lookup even with `relay_url`. iOS suspends the phone app in the background, which drops the connection until it is in front again. Every call and keystroke goes through the relay, so the phone terminal lags by its round trip. Some iOS versions ask for camera permission at each launch of the installed phone app. The phone app's address is a placeholder until it is deployed.
 - There is no code signing, notarization or auto-update.
 
 ## Development

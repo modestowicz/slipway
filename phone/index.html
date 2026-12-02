@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
+  <!-- GitHub Pages sets no headers. connect-src: n0's relays and address lookup; wss:/https: for an own relay (`relay_url`). Styles: xterm.js adds <style> elements. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://*.relay.n0.iroh.link https://*.relay.n0.iroh.link https://dns.iroh.link wss: https:; object-src 'none'; base-uri 'none'">
+  <title>Slipway</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="../web/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <meta name="theme-color" content="#f7f7fc" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e0e24" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="../web/vendor/xterm/xterm.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="../web/vendor/xterm/xterm.js"></script>
+  <script src="../web/vendor/xterm/addon-fit.js"></script>
+  <script src="../web/vendor/marked/marked.umd.js"></script>
+  <script src="../web/vendor/jsqr/jsQR.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <p id="banner" class="banner" role="status" hidden></p>
+  <button type="button" id="update" class="banner update" hidden>Update available, reload</button>
+  <p id="error" class="banner error" role="alert" hidden></p>
+  <main id="main"></main>
+</body>
+</html>

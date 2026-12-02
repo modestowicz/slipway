@@ -3,16 +3,15 @@
 // No console window next to the app on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fs;
-use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
-use std::thread;
-use std::time::Duration;
+mod phone;
+mod terminal;
 
-use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use slipway_core::{
@@ -20,7 +19,7 @@ use slipway_core::{
     scan_project, valid_name, write_atomic,
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, Emitter, Manager, RunEvent};
+use tauri::{AppHandle, Manager, RunEvent};
 
 #[derive(Default, Serialize, Deserialize)]
 struct Config {
@@ -38,6 +37,12 @@ struct Config {
     /// Project name to what its Backlog tab last showed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     views: BTreeMap<String, View>,
+    /// Paired phones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    devices: Vec<phone::Device>,
+    /// An own `iroh-relay` instead of n0's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    relay_url: Option<String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -110,7 +115,7 @@ fn watch(app: &AppHandle, dir: &Path) {
     *watching = None;
     let handle = app.clone();
     match slipway_core::watch(dir, move |project| {
-        let _ = handle.emit("change", json!({ "project": project }));
+        phone::emit(&handle, "change", json!({ "project": project }));
     }) {
         Ok(w) => *watching = Some((dir.to_path_buf(), w)),
         Err(e) => eprintln!("watching {}: {e}", dir.display()),
@@ -246,45 +251,6 @@ fn set_description_expanded(app: AppHandle, project: String, feature: String, ex
     })
 }
 
-/// A process in a PTY, one per feature.
-struct Terminal {
-    /// Tells this process's `terminal_exit` from a later process's in the same feature.
-    id: u64,
-    master: Box<dyn MasterPty + Send>,
-    /// Own lock: a write blocks while the PTY's input buffer is full, which must not block other terminals.
-    writer: Arc<Mutex<Box<dyn Write + Send>>>,
-    killer: Box<dyn ChildKiller + Send + Sync>,
-    /// Swapped when the UI reattaches, for example after a webview reload.
-    output: Arc<Mutex<Channel>>,
-    /// Receives once the process has exited.
-    exited: mpsc::Receiver<()>,
-}
-
-/// Running terminals by `(project, feature)`.
-#[derive(Default)]
-struct Terminals(Mutex<HashMap<(String, String), Terminal>>);
-
-static NEXT_TERMINAL_ID: AtomicU64 = AtomicU64::new(1);
-
-fn pty_size(cols: u16, rows: u16) -> PtySize {
-    PtySize { cols, rows, pixel_width: 0, pixel_height: 0 }
-}
-
-/// The project's command, run through the user's shell on purpose: it is the user's own config.
-fn shell_command(command: &str) -> CommandBuilder {
-    if cfg!(windows) {
-        let mut cmd = CommandBuilder::new("cmd");
-        cmd.args(["/c", command]);
-        return cmd;
-    }
-    let shell = std::env::var_os("SHELL").filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
-    let mut cmd = CommandBuilder::new(shell);
-    // A login and interactive shell, so the user's login PATH applies when the app starts from Finder or
-    // the Dock, and so do commands, aliases and PATH set in `.zshrc` or `.bashrc`.
-    cmd.args(["-l", "-i", "-c", command]);
-    cmd
-}
-
 #[tauri::command(async)]
 fn terminal_open(
     app: AppHandle,
@@ -294,62 +260,12 @@ fn terminal_open(
     rows: u16,
     on_data: Channel,
 ) -> Result<u64, String> {
-    let state = app.state::<Terminals>();
-    let mut terminals = state.0.lock().unwrap();
-    let key = (project, feature);
-    if let Some(t) = terminals.get(&key) {
-        *t.output.lock().unwrap() = on_data;
-        // The reattaching UI may have another size than the one the PTY has.
-        t.master.resize(pty_size(cols, rows)).map_err(|e| e.to_string())?;
-        return Ok(t.id);
-    }
-    let (project, feature) = &key;
-    let command = read_config(&app)?
-        .terminal_commands
-        .remove(project)
-        .ok_or_else(|| format!("no terminal command for {project}"))?;
-    let path = find_feature(&app, project, feature)?.path;
-
-    let pair = native_pty_system().openpty(pty_size(cols, rows)).map_err(|e| e.to_string())?;
-    let mut cmd = shell_command(&command);
-    cmd.cwd(path);
-    cmd.env("TERM", "xterm-256color");
-    let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
-    // Only the child keeps the slave open, so the reader ends when the child's side closes.
-    drop(pair.slave);
-    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let writer = Arc::new(Mutex::new(pair.master.take_writer().map_err(|e| e.to_string())?));
-    let id = NEXT_TERMINAL_ID.fetch_add(1, Ordering::Relaxed);
-    let killer = child.clone_killer();
-    let output = Arc::new(Mutex::new(on_data));
-
-    let out = output.clone();
-    let reading = thread::spawn(move || {
-        let mut buf = [0; 8192];
-        // Raw bytes: the UI decodes them, so a character split across reads stays intact.
-        while let Ok(n @ 1..) = reader.read(&mut buf) {
-            let _ = out.lock().unwrap().send(InvokeResponseBody::Raw(buf[..n].to_vec()));
-        }
-    });
-    let handle = app.clone();
-    let k = key.clone();
-    let out = output.clone();
-    let (exit_tx, exited) = mpsc::channel();
-    thread::spawn(move || {
-        let code = child.wait().map_or(1, |s| s.exit_code());
-        let _ = exit_tx.send(());
-        // Dropping the master ends the reader on Windows (ConPTY); on Unix it drains what is left first.
-        handle.state::<Terminals>().0.lock().unwrap().remove(&k);
-        let _ = reading.join();
-        // Through the output channel, not the event, so it shows after the last output.
-        let note = format!("\r\n[process exited with code {code}]\r\n");
-        let _ = out.lock().unwrap().send(InvokeResponseBody::Raw(note.into_bytes()));
-        let _ = handle.emit("terminal_exit", json!({"project": k.0, "feature": k.1, "id": id, "code": code}));
-    });
-
-    // The waiter's remove blocks on this lock until the insert is done.
-    terminals.insert(key, Terminal { id, master: pair.master, writer, killer, output, exited });
-    Ok(id)
+    // Never reported gone: the UI does not reattach while its process runs, so a failed send must not drop it.
+    let send = move |data| {
+        let _ = on_data.send(InvokeResponseBody::Raw(data));
+        true
+    };
+    terminal::attach(&app, project, feature, terminal::DESKTOP, cols, rows, Box::new(send))
 }
 
 #[tauri::command(async)]
@@ -442,18 +358,12 @@ fn get_archive(app: AppHandle, project: String) -> Result<Value, String> {
 
 #[tauri::command(async)]
 fn terminal_write(app: AppHandle, project: String, feature: String, data: Vec<u8>) -> Result<(), String> {
-    let state = app.state::<Terminals>();
-    let writer = state.0.lock().unwrap().get(&(project, feature)).ok_or("terminal not running")?.writer.clone();
-    let mut writer = writer.lock().unwrap();
-    writer.write_all(&data).and_then(|()| writer.flush()).map_err(|e| e.to_string())
+    terminal::write(&app, project, feature, terminal::DESKTOP, &data)
 }
 
 #[tauri::command(async)]
 fn terminal_resize(app: AppHandle, project: String, feature: String, cols: u16, rows: u16) -> Result<(), String> {
-    let state = app.state::<Terminals>();
-    let terminals = state.0.lock().unwrap();
-    let t = terminals.get(&(project, feature)).ok_or("terminal not running")?;
-    t.master.resize(pty_size(cols, rows)).map_err(|e| e.to_string())
+    terminal::resize(&app, project, feature, terminal::DESKTOP, cols, rows)
 }
 
 #[tauri::command(async)]
@@ -497,12 +407,8 @@ fn merge_feature(app: AppHandle, project: String, feature: String) -> Result<(),
     let repos = repo_dir(&app)?;
     slipway_core::merge_feature(&repos, &project, &feature)?;
     // The terminal's process has the worktree as its working folder.
-    let terminal = app.state::<Terminals>().0.lock().unwrap().remove(&(project.clone(), feature.clone()));
-    if let Some(mut t) = terminal {
-        let _ = t.killer.kill();
-        // A process still exiting may write to the worktree or hold it open, which fails the remove.
-        let _ = t.exited.recv_timeout(Duration::from_secs(5));
-    }
+    // A process still exiting may write to the worktree or hold it open, which fails the remove.
+    terminal::stop(&app, project.clone(), feature.clone());
     slipway_core::remove_feature(&repos, &project, &feature)
 }
 
@@ -511,7 +417,20 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(Watching::default())
-        .manage(Terminals::default())
+        .manage(terminal::Terminals::default())
+        .manage(phone::Phone::default())
+        .setup(|app| {
+            // Paired phones reach the desktop without opening the Phone dialog first.
+            if read_config(app.handle()).is_ok_and(|c| !c.devices.is_empty()) {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = phone::start(&handle).await {
+                        eprintln!("phone: {e}");
+                    }
+                });
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_repo_dir,
             set_repo_dir,
@@ -532,15 +451,16 @@ fn main() {
             get_archive,
             get_instructions,
             set_instructions,
-            merge_feature
+            merge_feature,
+            phone::phone_pair,
+            phone::list_devices,
+            phone::unpair_device
         ])
         .build(tauri::generate_context!())
         .expect("error while running Slipway")
         .run(|app, event| {
             if let RunEvent::Exit = event {
-                for t in app.state::<Terminals>().0.lock().unwrap().values_mut() {
-                    let _ = t.killer.kill();
-                }
+                terminal::kill_all(app);
             }
         });
 }

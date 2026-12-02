@@ -14,3 +14,9 @@ tauri-plugin-window-state = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 portable-pty = "0.9"
+slipway-link = { path = "../crates/slipway-link" }
+# Default features back on: slipway-link turns them off to build for the browser.
+iroh = "1.5"
+tokio = { version = "1", features = ["sync", "time"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+getrandom = "0.3"

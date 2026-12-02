@@ -97,7 +97,8 @@ before(async () => {
   mkdirSync(join(configHome, 'com.modestowicz.slipway'), { recursive: true });
   writeFileSync(join(configHome, 'com.modestowicz.slipway/.window-state.json'),
     JSON.stringify({ main: { width: 1100, height: 700, x: 40, y: 30, prev_x: 40, prev_y: 30, maximized: false, visible: true, decorated: false, fullscreen: false } }));
-  driver = spawn('tauri-driver', ['--port', '4444'], { env: { ...env, XDG_CONFIG_HOME: configHome }, stdio: 'ignore' });
+  // No relay or address lookup for the phone endpoint: the tests do not depend on network.
+  driver = spawn('tauri-driver', ['--port', '4444'], { env: { ...env, XDG_CONFIG_HOME: configHome, SLIPWAY_RELAY: 'disabled' }, stdio: 'ignore' });
   for (let i = 0; ; i++) {
     try {
       await wd('GET', '/status');
@@ -600,6 +601,36 @@ test('Preferences saves the CLAUDE.md block and replaces it in all open features
   assert.equal(config.instructions, '## Custom\n');
 });
 
+test('Phone shows a pairing QR code and URL, and a new one on each open', async () => {
+  const open = async () => {
+    await run(`document.getElementById('phone').click()`);
+    await until(`return document.querySelector('#create .qr svg') && document.querySelector('#create code').textContent`);
+    const url = await run(`return document.querySelector('#create code').textContent`);
+    await run(`document.querySelector('#create button[type=submit]').click()`);
+    await until(`return !document.getElementById('create').open`);
+    return url;
+  };
+  const first = await open();
+  assert.match(first, /^https:\/\/modestowicz\.github\.io\/slipway\/phone\/#pair=endpoint[a-z0-9]+\.[a-z2-7]{26}$/);
+  assert.notEqual(await open(), first);
+  assert.equal(readFileSync(join(configHome, 'com.modestowicz.slipway/phone.key')).length, 32);
+});
+
+test('Phone lists the paired phones, and Unpair removes one after confirmation', async () => {
+  const config = readConfig();
+  config.devices = [{ id: 'a'.repeat(64), name: 'Pixel', paired_at: 1700000000 }, { id: 'b'.repeat(64), name: 'iPhone', paired_at: 1700000000 }];
+  writeFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), JSON.stringify(config));
+  await run(`document.getElementById('phone').click()`);
+  await until(`return document.querySelectorAll('.devices strong').length === 2`);
+  assert.deepEqual(await run(`return [...document.querySelectorAll('.devices strong')].map(s => s.textContent)`), ['Pixel', 'iPhone']);
+  await run(`document.querySelector('.devices li .unpair').click()`);
+  assert.equal(await run(`return document.querySelector('.devices li span').textContent`), 'Unpair Pixel?');
+  await run(`document.querySelector('.devices li .danger').click()`);
+  await until(`return document.querySelectorAll('.devices li').length === 1`);
+  assert.deepEqual(readConfig().devices.map(d => d.name), ['iPhone']);
+  await run(`document.querySelector('#create button[type=submit]').click()`);
+});
+
 test('Merge is disabled while a phase is not done', async () => {
   write('Created-first/backlog/first/10-a.md', phase('todo', 'A'));
   await until(`return document.querySelectorAll('.column.todo .card').length === 1`);
@@ -710,6 +741,17 @@ test('switching to the backlog and back keeps the process and its output', async
   await untilScreen('hello', 2);
   await type('again', ENTER);
   await untilScreen('again', 2);
+});
+
+test('a reload, then Terminal, shows the earlier output once', async () => {
+  await reload();
+  // The reloaded page shows the backlog: the old page still shows the terminal.
+  await until(`return !document.querySelector('.terminal') && document.getElementById('show-terminal')`);
+  await run(`document.getElementById('show-terminal').click()`);
+  await untilScreen('again', 2);
+  assert.equal((await screen()).filter(l => l === 'hello').length, 2);
+  await type('after', ENTER);
+  await untilScreen('after', 2);
 });
 
 test('exit shows the code, and Terminal starts a new process', async () => {

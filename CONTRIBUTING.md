@@ -17,28 +17,70 @@ The app has no `devUrl` and no build step: it loads `web/` directly.
 ## Tests
 
 ```sh
-cargo test        # slipway-core; needs git
+cargo test        # slipway-core (needs git) and slipway-link
 npm run test:ui   # builds the debug app (`tauri build --debug --no-bundle`), then drives it with tauri-driver; Linux only
+npm run test:phone  # the phone app's route and pairing URL parsing; the phone WASM in Node 22 against slipway-link's test server, skipped until `npm run build:phone`
 ```
 
-The UI tests need `tauri-driver` (`cargo install tauri-driver`), `WebKitWebDriver` and a display. They start `tauri-driver` on port 4444 with a temp `XDG_CONFIG_HOME`, and make a temp repos folder with real git repos and worktrees. The terminal tests run a fake command (`pwd; echo ready; cat; exit 3`) and type with WebDriver key actions.
+The UI tests need `tauri-driver` (`cargo install tauri-driver`), `WebKitWebDriver` and a display. They start `tauri-driver` on port 4444 with a temp `XDG_CONFIG_HOME`, and make a temp repos folder with real git repos and worktrees. The terminal tests run a fake command (`pwd; echo ready; cat; exit 3`) and type with WebDriver key actions. The app runs with `SLIPWAY_RELAY=disabled` (read only in debug builds): the phone endpoint binds without relay or address lookup, so the tests need no network.
 
 UI tests run only on Linux (WebKitGTK). WKWebView (macOS) and WebView2 (Windows) are checked by hand: the folder picker, git lookup from a Finder or Start menu launch, file watching, the terminal (clipboard keys, Cmd+C/V in WKWebView, image paste into Claude Code, ConPTY on Windows), and the window chrome (the traffic lights' position on macOS; edge resizing, the shadow and drag under the window manager on Windows and Linux).
+
+## Phone WASM
+
+The phone app's iroh client, built to `phone/pkg/` (not committed):
+
+```sh
+rustup target add wasm32-unknown-unknown
+sudo apt-get install clang                                # ring compiles C for wasm32; Apple clang has no wasm32 target:
+                                                          # on macOS `brew install llvm` and set CC_wasm32_unknown_unknown
+                                                          # and AR_wasm32_unknown_unknown to its clang and llvm-ar
+cargo install wasm-bindgen-cli --version 0.2.130 --locked # same version as `wasm-bindgen` in Cargo.lock
+npm run build:phone                                       # cargo (profile `phone`), wasm-bindgen --target web, wasm-opt (npm binaryen@132)
+```
+
+Debian's `binaryen` (108) is too old: its output does not load. The JS API (`phone/pkg/slipway_phone.d.ts`), all async, errors reject with a string:
+
+- `generateKey()`: a new 32-byte phone key.
+- `connect(key, addrOrTicket, name?)`: with a pairing ticket (from `#pair=`) pairs as `name`; with a stored address connects as a paired phone. Resolves with a `Session`; `session.address` is the desktop address to store.
+- `session.call(cmd, args)` (JSON args; a function or symbol rejects), `session.onEvent(callback)` (`{event, payload}`, or `{event: "lagged"}` when events were lost: fetch the view again; each call opens its own subscription), `session.onClose(callback)` (the reason, such as `unpaired`), `session.close()`.
+- Call `session.close()` before connecting again or dropping a session: each `connect` binds its own endpoint with the key, and freeing a session does not close its connection.
+- `session.terminal(project, feature, cols, rows, onData)`: a `Terminal` with `write(Uint8Array)`, `resize(cols, rows)`, `close()` (detaches) and `exited` (the exit code, or `null` when detached or disconnected).
+
+### Deploy
+
+The phone app is served from GitHub Pages at <https://modestowicz.github.io/slipway/phone/> (`PHONE_URL` in `src-tauri/src/phone.rs`). The workflow `.github/workflows/phone.yml` runs on a push to `main` that touches the phone app, `web/`, `slipway-link` or the build files, and by hand: it runs `npm run build:phone`, writes the short commit hash into `phone/sw.js` as the cache version, and publishes `web/` and `phone/` (without `phone/wasm/`) at the site root. Set the repo's Pages source to GitHub Actions.
+
+- Pages sets no headers, so the `Content-Security-Policy` is a `<meta>` tag in `phone/index.html`. It allows only same-site and `data:` images, so remote images in descriptions show on the desktop but not on the phone.
+- Pages caches files for 10 minutes. The browser checks `sw.js` past that cache, and the new worker fetches the app shell with `cache: 'reload'`, so it never stores a mix of old and new files.
+- Security: whoever controls the GitHub repo or account controls the code the phone runs, and so code that can reach the desktop's feature terminals through a paired phone.
+
+The phone endpoint uses n0's relays and address lookup (`presets::N0`). A browser cannot send UDP, so it only reaches the desktop through a relay: the test server (`cargo run -p slipway-link --example test-server`) runs a local HTTP relay and prints its pairing ticket.
 
 ## Project layout
 
 ```
-Cargo.toml             # workspace: crates/*, src-tauri
+Cargo.toml             # workspace: crates/*, src-tauri, phone/wasm; profile `phone` for the WASM size
 crates/slipway-core/   # names, phase parsing, validation, scan, atomic write, CLAUDE.md instructions, git create, watcher; no Tauri
-src-tauri/             # Tauri v2 app: config file, commands over slipway-core, `change` event, terminals (portable-pty)
+crates/slipway-link/   # phone protocol over iroh: frames, pairing ticket, client (native and WASM), server with a Handler; no Tauri
+                       # examples/test-server.rs: local relay and fake desktop for the phone WASM test
+phone/wasm/            # slipway-phone: wasm-bindgen wrapper over the slipway-link client; not a default member
+phone/pkg/             # its build output (`npm run build:phone`), not committed
+phone/                 # the phone PWA: index.html, app.js (screens), api.js (the only module that talks to the WASM, IndexedDB), route.js (pure, tested), sw.js, manifest, icons
+.github/workflows/     # phone.yml: builds the phone app and deploys it to GitHub Pages
+.cargo/config.toml     # getrandom's browser backend for the wasm32 target
+src-tauri/             # Tauri v2 app: config file, commands over slipway-core, `change` event, terminals (portable-pty), phone endpoint (phone.rs)
                        # tauri.macos.conf.json: native window buttons over the sidebar's top row on macOS, replacing the window settings
 web/index.html         # single page, loaded by the app; no build step
 web/app.js             # UI state, routes, sidebar, board, create forms, terminal view
+web/shared.js          # statuses, h(), markdown(), slugify(), featureStatus(), statusDot(): shared with the phone app
 web/api.js             # the only module that talks to the backend (invoke, listen, dialog, channels)
 web/style.css
 web/vendor/xterm/      # xterm.js and its fit addon, vendored UMD builds; versions in VERSIONS
 web/vendor/marked/     # marked (markdown renderer), vendored UMD build; version in VERSIONS
+web/vendor/jsqr/       # jsQR (QR codes from camera frames, for the phone app; iOS has no BarcodeDetector); version in VERSIONS
 tests/ui/              # UI tests over tauri-driver
+tests/phone/           # the phone app's pure parts, and the phone WASM against the test server; node --test
 backlog/               # Slipway's own backlog, in its own format
 ```
 
@@ -72,10 +114,11 @@ Git runs as the `git` binary without a shell. The project's first commit is `git
 
 ```json
 {"repo_dir": "...", "terminal_commands": {"<Project>": "claude"}, "instructions": "...", "last_project": "<Project>",
- "views": {"<Project>": {"feature": "<feature>", "phases": {"<feature>": "10-schema.md"}, "expanded": ["<feature>"]}}}
+ "views": {"<Project>": {"feature": "<feature>", "phases": {"<feature>": "10-schema.md"}, "expanded": ["<feature>"]}},
+ "devices": [{"id": "<endpoint ID>", "name": "Pixel", "paired_at": 1764000000}], "relay_url": "https://relay.example.com/"}
 ```
 
-The Archive tab saves only the project. A feature's saved feature, phase and expanded state are cleared once it is no longer open: merged, or its worktree removed. A merged feature keeps its expanded description only until the app restarts. Closing the phase panel forgets the phase. The window state is in `.window-state.json` in the same folder.
+The Archive tab saves only the project. A feature's saved feature, phase and expanded state are cleared once it is no longer open: merged, or its worktree removed. A merged feature keeps its expanded description only until the app restarts. Closing the phase panel forgets the phase. `paired_at` is in seconds since the epoch. The window state is in `.window-state.json` in the same folder. The phone endpoint's key is `phone.key` (32 bytes, mode `0600` on Unix) in the same folder.
 
 ### URL routes
 
@@ -95,9 +138,9 @@ Callable from the devtools console with `window.__TAURI__.core.invoke(name, args
 | `set_last_feature` | `project, feature` | saves the feature the project opens on |
 | `set_open_phase` | `project, feature, phase` | saves the open phase's file name for the feature; null removes it |
 | `set_description_expanded` | `project, feature, expanded` | saves whether the feature's description is expanded |
-| `terminal_open` | `project, feature, cols, rows, onData` | starts the process unless one runs for this feature (then it only resizes the PTY), and streams its output as raw bytes (`ArrayBuffer`) to the `onData` channel, replacing an earlier channel. The exit code note comes last on the channel. Returns the process id |
-| `terminal_write` | `project, feature, data` | sends input bytes (an array of numbers) to the process |
-| `terminal_resize` | `project, feature, cols, rows` | resizes the PTY |
+| `terminal_open` | `project, feature, cols, rows, onData` | starts the process unless one runs for this feature, and streams its output as raw bytes (`ArrayBuffer`) to the `onData` channel, replacing an earlier channel. A UI reattaching to a running process first gets the last 256 KiB of output. The PTY takes the size of the last active viewer (the last to attach, resize or type). The exit code note comes last on the channel. Returns the process id |
+| `terminal_write` | `project, feature, data` | sends input bytes (an array of numbers) to the process; makes the UI the active viewer first, resizing the PTY to its size |
+| `terminal_resize` | `project, feature, cols, rows` | stores the UI's terminal size, and resizes the PTY if the UI is the last active viewer |
 | `create_project` | `name, description` | path of the new repo; error if the folder exists |
 | `list_features` | `project` | open features `[{name, title, description, path, error?, phases: [{status, error}]}]`; `title` is the feature's name, `name` its folder; drops the saved feature, phases and expanded state of features no longer open (merged or removed) |
 | `create_feature` | `project, name, title, description` | path of the new worktree, with `# <title>` in `meta.md` and the `CLAUDE.md` instructions; error if the folder or branch exists, the title is empty, over 100 characters or not one line, or the description is empty |
@@ -107,5 +150,22 @@ Callable from the devtools console with `window.__TAURI__.core.invoke(name, args
 | `get_instructions` | | the `CLAUDE.md` instructions text, without the markers |
 | `set_instructions` | `text, apply` | saves the text for new features; with `apply`, replaces the block in every open feature of every project. `{updated, errors}`: the number of features updated and `"<project>/<feature>: <error>"` for each failure; error if the text is empty or contains a marker |
 | `merge_feature` | `project, feature` | squashes the open feature into one commit on `main` named after its title, kills its terminal and removes its worktree; error with git's message, or `merged, but the worktree was not removed: ...`, after which the feature is in the Archive and the worktree is removed by hand |
+| `phone_pair` | | starts the phone endpoint if needed and opens a new pairing, replacing an open one: `{url, svg, ttl}`, the pairing URL, its QR code as SVG text and its validity in seconds |
+| `list_devices` | | paired phones `[{id, name, paired_at}]` |
+| `unpair_device` | `id` | removes the phone from the config and closes its connections |
 
-Events: `change` with `{project}` after a change on disk, and `terminal_exit` with `{project, feature, id, code}` when a terminal process exits.
+Events: `change` with `{project}` after a change on disk, `terminal_exit` with `{project, feature, id, code}` when a terminal process exits (both also sent to paired phones), and `phone_paired` with `{id, name}` when a phone pairs.
+
+A phone can call only `list_projects`, `list_features`, `get_feature`, `get_archive` and `create_feature`, gets the `change` and `terminal_exit` events, and opens feature terminals.
+
+### Phone app
+
+`phone/` is the phone app: a PWA in plain ES modules over the WASM client (`phone/pkg/`), with the desktop's shared code (`web/shared.js`) and vendored libraries.
+
+- **Install**: opened in a browser with nothing paired, it asks to install it: an **Install** button on Android, "Share, then Add to Home Screen" on iOS. **Use in this browser** skips that (desktop browsers, testing).
+- **Pair**: **Scan QR** (rear camera, jsQR) or paste the `#pair=` URL, and a phone name (`iPhone` or `Android` by default). The phone's key, the desktop's address and the name are stored in IndexedDB. A pairing URL opened inside the installed app pairs right away.
+- It follows the desktop's design: `phone/style.css` copies the desktop's color tokens (keep them in sync), and the icons in `phone/icons/` are rendered from `web/icon.svg` with `rsvg-convert` (the 180 px one without rounded corners: iOS rounds it).
+- **Projects**, then a project's **Backlog** (with the desktop's status dot) and **Archive** features and **New feature** (name and description; the derived folder name shows under the name, desktop errors show in the form). A feature shows its description and its phases grouped by status, each with its first 3 lines; tapping a phase shows all of it. **Terminal** (when the project has a terminal command) opens the feature's terminal full screen, sized to the phone, with a key row (Esc, Tab, Shift+Tab, Ctrl+C, arrows); **Back** detaches, the process keeps running.
+- Connection: connects on start and when the app comes to the front; "Desktop offline, retrying" while it retries (1, 2, 5, 10 s). Unpairing on the desktop, or a refused hello, clears the pairing and opens **Pair**. A protocol version mismatch asks to update Slipway or reload the app. Desktop changes reload the screen.
+- A service worker caches the app shell under a version the deploy writes into `phone/sw.js`, and shows "Update available, reload" when a new deploy is waiting. It is not registered on `localhost`, so local edits show at once.
+- To try it locally: `npm run build:phone`, serve the repo root (`python3 -m http.server`), open `http://localhost:8000/phone/`, **Use in this browser**, and paste the URL from the desktop's **Phone** dialog.

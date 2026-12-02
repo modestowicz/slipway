@@ -1,0 +1,24 @@
+[package]
+name = "slipway-link"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# No default features, so the crate builds for the browser; the desktop turns them on in its own dependency.
+iroh = { version = "1.5", default-features = false, features = ["tls-ring"] }
+iroh-tickets = "1"
+data-encoding = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "io-util"] }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+tokio = { version = "1", features = ["rt", "time", "macros"] }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+getrandom = { version = "0.3", features = ["wasm_js"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+# The test server's local relay (`examples/test-server.rs`).
+iroh-relay = { version = "1.5", features = ["server"] }

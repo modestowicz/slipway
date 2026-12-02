@@ -1,5 +1,12 @@
 [workspace]
-members = ["crates/*", "src-tauri"]
-# `cargo test` skips the app: it has no tests and needs WebKitGTK to build.
+members = ["crates/*", "src-tauri", "phone/wasm"]
+# `cargo test` skips the app (no tests, needs WebKitGTK) and the phone WASM (`npm run build:phone`).
 default-members = ["crates/*"]
 resolver = "3"
+
+# The phone WASM: small over the wire. `lto` cannot be set per package. wasm32 aborts on panic already.
+[profile.phone]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1

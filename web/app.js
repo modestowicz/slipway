@@ -1,7 +1,5 @@
 import * as api from './api.js';
-
-const STATUSES = ['todo', 'inprogress', 'blocked', 'done'];
-const LABELS = { todo: 'To do', inprogress: 'In progress', blocked: 'Blocked', done: 'Done' };
+import { STATUSES, LABELS, h, markdown, slugify, featureStatus, statusDot } from './shared.js';
 
 const $ = id => document.getElementById(id);
 
@@ -17,25 +15,6 @@ const state = { repoDir: null, projects: [], project: null, tab: 'board', featur
 let loadSeq = 0;
 let loadedKey = '';
 
-function h(tag, props = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
-    else if (key in el) el[key] = value;
-    else el.setAttribute(key, value);
-  }
-  el.append(...children.flat().filter(c => c != null && c !== false));
-  return el;
-}
-
-// Agent-written markdown must not run script or load anything in a webview that can call the backend:
-// raw HTML and images show as text, links have no href (the URL shows on hover). Single newlines stay line breaks.
-const escape = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const md = new marked.Marked({ breaks: true, renderer: {
-  html: ({ text }) => escape(text),
-  image: ({ text }) => escape(text),
-  link({ href, tokens }) { return `<a title="${escape(href)}">${this.parser.parseInline(tokens)}</a>`; },
-} });
 // A 16px stroke icon from its SVG shapes, decorative next to its label.
 const icon = shapes => h('template', { innerHTML: `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${shapes}</svg>` }).content.firstChild;
 const ICONS = {
@@ -45,8 +24,6 @@ const ICONS = {
   plus: '<path d="M8 3v10M3 8h10"/>',
   merge: '<circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="6.5" r="1.5"/><path d="M4 5v6M12 8c0 2.5-3 3-6.5 3.5"/>',
 };
-
-const markdown = (text, cls = '') => h('div', { class: `markdown ${cls}`.trim(), innerHTML: md.parse(text.trim()).trim() });
 
 // Valid names need no URL encoding: [A-Za-z0-9._-] only.
 const projectHash = name => `#/projects/${name}`;
@@ -232,12 +209,6 @@ function worktreePath(project, name) {
   const sep = state.repoDir.includes('\\') ? '\\' : '/';
   return `${state.repoDir.replace(/[\\/]+$/, '')}${sep}${project}-${name}`;
 }
-
-// A feature's folder and branch name from its title: accents dropped, lowercase, other runs of characters to `-`.
-// NFKD does not split letters like ł or ß into a base letter and an accent, so they are mapped first.
-const slugify = title => title.replace(/[łŁßæÆøØđĐœŒ]/g, c => ({ ł: 'l', ß: 'ss', æ: 'ae', ø: 'o', đ: 'd', œ: 'oe' })[c.toLowerCase()])
-  .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 // One form for a new project and a new feature; the feature form takes a free-text name and shows the worktree path derived from it.
 function openCreate(kind) {
@@ -436,6 +407,95 @@ async function openPreferences(tab = 'general') {
   dialog.showModal();
 }
 
+// Pairing QR code and paired phones. On phone_paired while it shows: refreshes the list and replaces the used QR code.
+let phonePaired = () => {};
+
+async function openPhone() {
+  const dialog = $('create');
+  const qr = h('div', { class: 'qr' });
+  const url = h('code', { class: 'path' });
+  const validity = h('small', { class: 'muted' });
+  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const devices = h('ul', { class: 'devices' });
+  const form = h('form', { class: 'create phone', method: 'dialog' },
+    h('h2', {}, 'Phone'),
+    h('div', { class: 'pairing' }, qr,
+      h('div', {},
+        h('p', {}, 'Scan with the phone camera, install the app, then scan again from the app.'),
+        url, validity)),
+    error,
+    h('h3', {}, 'Paired phones'),
+    devices,
+    h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Close')));
+  const shown = () => form.isConnected && dialog.open;
+  const fail = err => {
+    error.textContent = message(err);
+    error.hidden = false;
+  };
+
+  let expires = 0;
+  async function pair() {
+    expires = Infinity;
+    try {
+      const pairing = await api.phonePair();
+      qr.innerHTML = pairing.svg;
+      url.textContent = pairing.url;
+      expires = Date.now() + pairing.ttl * 1000;
+      error.hidden = true;
+    } catch (err) {
+      // No retry until the next open: the error stays up.
+      qr.replaceChildren();
+      url.textContent = validity.textContent = '';
+      fail(err);
+    }
+  }
+  // A new QR code replaces an expired one while the dialog is open.
+  const timer = setInterval(() => {
+    if (!shown()) return clearInterval(timer);
+    const left = Math.ceil((expires - Date.now()) / 1000);
+    if (left <= 0) return pair();
+    if (Number.isFinite(left)) validity.textContent = `Valid for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  }, 1000);
+
+  phonePaired = () => {
+    expires = 0;
+    refreshDevices();
+  };
+  async function refreshDevices() {
+    if (!shown()) return;
+    try {
+      const list = await api.listDevices();
+      devices.replaceChildren(...(list.length ? list.map(renderDevice) : [h('li', { class: 'muted' }, 'None yet.')]));
+    } catch (err) {
+      fail(err);
+    }
+  }
+  function renderDevice(device) {
+    const li = h('li', { 'data-id': device.id });
+    const ask = () => li.replaceChildren(h('span', {}, `Unpair ${device.name}?`),
+      h('button', { type: 'button', class: 'danger', onclick: unpair }, 'Unpair'),
+      h('button', { type: 'button', onclick: show }, 'Cancel'));
+    const show = () => li.replaceChildren(
+      h('span', {}, h('strong', {}, device.name), ' ', h('small', { class: 'muted' }, `Paired ${new Date(device.paired_at * 1000).toLocaleString()}`)),
+      h('button', { type: 'button', class: 'unpair', onclick: ask }, 'Unpair'));
+    async function unpair() {
+      try {
+        await api.unpairDevice(device.id);
+      } catch (err) {
+        fail(err);
+      }
+      refreshDevices();
+    }
+    show();
+    return li;
+  }
+
+  dialog.replaceChildren(form);
+  dialog.showModal();
+  refreshDevices();
+  pair();
+}
+
 // Why the feature cannot be merged yet, or null. The backend checks the same.
 function mergeBlocker(feature) {
   if (!feature.phases.length) return 'The feature has no phases yet';
@@ -533,6 +593,7 @@ function renderHeader() {
   select.value = state.project?.name ?? '';
   select.disabled = !state.project;
   $('new-project').hidden = !state.repoDir;
+  $('phone').hidden = !state.repoDir;
 }
 
 function errorIcon(error) {
@@ -558,15 +619,6 @@ function renderSidebar() {
       : features.map(f => item(f, featureHash(project.name, f.name), f.path))),
   );
 }
-
-// Blocked if the feature or any phase is invalid or any phase is blocked, else in progress if any is, done if all are, else to do.
-function featureStatus(f) {
-  if (f.error || f.phases.some(p => p.status === 'blocked' || p.error)) return 'blocked';
-  if (f.phases.some(p => p.status === 'inprogress')) return 'inprogress';
-  return f.phases.length && f.phases.every(p => p.status === 'done') ? 'done' : 'todo';
-}
-
-const statusDot = status => h('span', { class: `dot ${status}`, role: 'img', 'aria-label': LABELS[status], title: LABELS[status] });
 
 function renderMain() {
   const { repoDir, project } = state;
@@ -744,6 +796,8 @@ addEventListener('keydown', e => {
   e.stopPropagation();
   openPreferences();
 }, true);
+$('phone').addEventListener('click', openPhone);
+api.onPhonePaired(() => phonePaired());
 $('window-minimize').addEventListener('click', api.minimizeWindow);
 $('window-maximize').addEventListener('click', api.toggleMaximizeWindow);
 $('window-close').addEventListener('click', api.closeWindow);

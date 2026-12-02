@@ -1,0 +1,40 @@
+// Shared by the desktop app and the phone app (`phone/`). `marked` is the global from vendor/marked.
+
+export const STATUSES = ['todo', 'inprogress', 'blocked', 'done'];
+export const LABELS = { todo: 'To do', inprogress: 'In progress', blocked: 'Blocked', done: 'Done' };
+
+export function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
+    else if (key in el) el[key] = value;
+    else el.setAttribute(key, value);
+  }
+  el.append(...children.flat().filter(c => c != null && c !== false));
+  return el;
+}
+
+// Agent-written markdown must not run script or load anything in a webview that can call the backend:
+// raw HTML and images show as text, links have no href (the URL shows on hover). Single newlines stay line breaks.
+export const escape = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const md = new marked.Marked({ breaks: true, renderer: {
+  html: ({ text }) => escape(text),
+  image: ({ text }) => escape(text),
+  link({ href, tokens }) { return `<a title="${escape(href)}">${this.parser.parseInline(tokens)}</a>`; },
+} });
+export const markdown = (text, cls = '') => h('div', { class: `markdown ${cls}`.trim(), innerHTML: md.parse(text.trim()).trim() });
+
+// A feature's folder and branch name from its title: accents dropped, lowercase, other runs of characters to `-`.
+// NFKD does not split letters like ł or ß into a base letter and an accent, so they are mapped first.
+export const slugify = title => title.replace(/[łŁßæÆøØđĐœŒ]/g, c => ({ ł: 'l', ß: 'ss', æ: 'ae', ø: 'o', đ: 'd', œ: 'oe' })[c.toLowerCase()])
+  .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+// Blocked if the feature or any phase is invalid or any phase is blocked, else in progress if any is, done if all are, else to do.
+export function featureStatus(f) {
+  if (f.error || f.phases.some(p => p.status === 'blocked' || p.error)) return 'blocked';
+  if (f.phases.some(p => p.status === 'inprogress')) return 'inprogress';
+  return f.phases.length && f.phases.every(p => p.status === 'done') ? 'done' : 'todo';
+}
+
+export const statusDot = status => h('span', { class: `dot ${status}`, role: 'img', 'aria-label': LABELS[status], title: LABELS[status] });

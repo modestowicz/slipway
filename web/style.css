@@ -140,7 +140,7 @@ aside {
 .brand-row { padding: 4px 6px 14px; }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
 .brand img { border-radius: 7px; box-shadow: 0 2px 6px rgb(16 15 74 / 0.35); }
-#preferences { margin-left: auto; }
+#phone, #phone[hidden] + #preferences { margin-left: auto; }
 .project-row { display: flex; gap: 6px; margin-bottom: 14px; }
 .project-row select { flex: 1; min-width: 0; }
 .project-row button.icon { background: var(--panel); box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--text); }
@@ -426,6 +426,16 @@ dialog:has(.preferences) { width: min(860px, calc(100vw - 32px)); }
 .hint { color: var(--muted); font-size: 12.5px; }
 .create label.check { display: flex; align-items: center; gap: 8px; }
 .create .path { padding: 6px 10px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); overflow-wrap: anywhere; }
+.create.phone h3 { font-size: 14px; font-weight: 600; }
+.pairing { display: flex; gap: 16px; align-items: flex-start; }
+.pairing > div:last-child { display: grid; gap: 8px; min-width: 0; }
+.qr { flex: none; width: 240px; height: 240px; background: #fff; }
+.qr svg { display: block; width: 100%; height: 100%; }
+.devices { list-style: none; padding: 0; display: grid; gap: 6px; }
+.devices li { display: flex; align-items: center; gap: 8px; }
+.devices li > span { flex: 1; }
+.create.phone .muted { color: var(--muted); }
+button.danger { color: var(--danger); }
 .form-error { color: var(--danger); white-space: pre-wrap; overflow-wrap: anywhere; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 
