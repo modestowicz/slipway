@@ -1,5 +1,5 @@
 import * as api from './api.js';
-import { STATUSES, LABELS, h, markdown, slugify, featureStatus, statusDot, mergeBlocker } from '../web/shared.js';
+import { STATUSES, LABELS, h, markdown, slugify, featureStatus, statusDot, mergeBlocker, foldable } from '../web/shared.js';
 import { parseRoute, projectHash, featureHash, phaseHash, pairTicket, defaultName } from './route.js';
 
 const $ = id => document.getElementById(id);
@@ -202,6 +202,10 @@ const newButton = project => h('a', { class: 'button primary new', href: `${proj
 // Keys: `<project>/<feature>` and `<project>/<feature>/<phase file>`.
 const titles = new Map();
 const known = (key, title) => (titles.set(key, title), title);
+// `<archived|open>:<project>/<feature>` to the description's expanded state toggled in this session; missing is collapsed.
+// The desktop's saved state is not used: the phone keeps its own until the app reloads.
+const descriptionShown = new Map();
+
 const titleOf = key => titles.get(key) ?? h('span', { class: 'skeleton title', 'aria-hidden': 'true' });
 
 // Placeholders, n of a kind (`row`, `line`, `block`), for a screen whose data has not come yet.
@@ -245,7 +249,7 @@ const SCREENS = {
       h('code', { class: 'path' }, feature.name),
       !archived && actions(project, feature, command),
       feature.error && h('p', { class: 'form-error' }, feature.error),
-      feature.description?.trim() && markdown(feature.description),
+      feature.description?.trim() && foldedDescription(project, archived, feature),
       feature.phases.length ? '' : h('p', { class: 'empty' }, 'No phases yet.'),
       (archived ? ['done'] : STATUSES).map(status => {
         const phases = feature.phases.filter(p => groupOf(p) === status);
@@ -277,6 +281,11 @@ const SCREENS = {
     ];
   },
 };
+
+function foldedDescription(project, archived, feature) {
+  const key = `${archived ? 'archived' : 'open'}:${project}/${feature.name}`;
+  return foldable(markdown(feature.description, 'feature-description'), descriptionShown.get(key) ?? false, e => descriptionShown.set(key, e));
+}
 
 function errorIcon(error) {
   return error && h('span', { class: 'error-icon', role: 'img', title: error, 'aria-label': `Error: ${error}` }, '!');

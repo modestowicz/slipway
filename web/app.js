@@ -1,5 +1,5 @@
 import * as api from './api.js';
-import { STATUSES, LABELS, h, markdown, slugify, featureStatus, statusDot, mergeBlocker } from './shared.js';
+import { STATUSES, LABELS, h, markdown, slugify, featureStatus, statusDot, mergeBlocker, foldable } from './shared.js';
 
 const $ = id => document.getElementById(id);
 
@@ -712,28 +712,11 @@ function setColumnHeight(view) {
 // The description cut at 4 lines, with a toggle when it is longer. The Archive tab keeps the state only in this session.
 function renderDescription(projectName, featureName, text) {
   const key = `${state.tab}:${featureKey(projectName, featureName)}`;
-  let expanded = descriptionShown.has(key) ? descriptionShown.get(key) : !!state.feature.description_expanded;
-  const body = markdown(text, 'feature-description');
-  const label = h('span');
-  const toggle = h('button', { type: 'button', class: 'description-toggle', hidden: true,
-    onclick() {
-      expanded = !expanded;
-      descriptionShown.set(key, expanded);
-      update();
-      if (state.tab === 'board') saveView(api.setDescriptionExpanded(projectName, featureName, expanded));
-    } }, label);
-  toggle.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 12 12" width="12" height="12"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>');
-  const update = () => {
-    body.classList.toggle('collapsed', !expanded);
-    label.textContent = expanded ? 'Show less' : 'Show more';
-    toggle.setAttribute('aria-expanded', expanded);
-    toggle.hidden = !expanded && body.scrollHeight <= body.clientHeight + 1;
-  };
-  update();
-  // Rechecks the overflow when the width changes; each render replaces the element.
-  const observer = new ResizeObserver(() => (body.isConnected ? update() : observer.disconnect()));
-  observer.observe(body);
-  return h('div', { class: 'description-box' }, body, toggle);
+  const expanded = descriptionShown.get(key) ?? !!state.feature.description_expanded;
+  return foldable(markdown(text, 'feature-description'), expanded, e => {
+    descriptionShown.set(key, e);
+    if (state.tab === 'board') saveView(api.setDescriptionExpanded(projectName, featureName, e));
+  });
 }
 
 function renderPhaseDetail(phase) {

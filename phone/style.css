@@ -164,6 +164,13 @@ code.path { align-self: flex-start; padding: 3px 8px; border-radius: 6px; backgr
 .meta .status { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 
 .markdown { overflow-wrap: anywhere; }
+.markdown.feature-description.collapsed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+/* Link-style, left-aligned under the description, with the 44 px touch target. */
+.description-toggle { justify-content: flex-start; gap: 4px; height: auto; margin-top: 0; padding: 2px 0; background: none; box-shadow: none; color: var(--accent); font-size: 13px; }
+.description-toggle:active { background: none; text-decoration: underline; }
+.description-toggle[hidden] { display: none; }
+.description-toggle svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.15s; }
+.description-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .markdown > * { margin: 0; }
 .markdown > * + * { margin-top: 8px; }
 .markdown :is(h1, h2, h3, h4, h5, h6) { margin-bottom: 0; color: var(--text); font-size: 1.05em; font-weight: 600; line-height: 1.3; }

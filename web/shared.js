@@ -46,3 +46,27 @@ export function mergeBlocker(feature) {
   if (feature.phases.some(p => p.status !== 'done')) return 'All phases must be Done';
   return null;
 }
+
+// The description element cut by its `collapsed` class, with a Show more / Show less toggle shown when it is longer.
+// `onToggle(expanded)` runs on each click; the caller keeps the state, since each render replaces the element.
+export function foldable(body, expanded, onToggle) {
+  const label = h('span');
+  const toggle = h('button', { type: 'button', class: 'description-toggle', hidden: true,
+    onclick() {
+      expanded = !expanded;
+      update();
+      onToggle(expanded);
+    } }, label);
+  toggle.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 12 12" width="12" height="12"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>');
+  const update = () => {
+    body.classList.toggle('collapsed', !expanded);
+    label.textContent = expanded ? 'Show less' : 'Show more';
+    toggle.setAttribute('aria-expanded', expanded);
+    toggle.hidden = !expanded && body.scrollHeight <= body.clientHeight + 1;
+  };
+  update();
+  // Rechecks the overflow when the width changes; each render replaces the element.
+  const observer = new ResizeObserver(() => (body.isConnected ? update() : observer.disconnect()));
+  observer.observe(body);
+  return h('div', { class: 'description-box' }, body, toggle);
+}
