@@ -15,9 +15,10 @@ self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(keys =>
   Promise.all(keys.filter(k => k.startsWith('slipway-') && k !== CACHE).map(k => caches.delete(k))))));
 
-// `index.html` is cached as `./`: the query of a launch URL is ignored.
+// `index.html` is cached as `./`: the query of a launch URL is ignored. Other origins (the relay's `/ping`) go to
+// the network directly.
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== self.location.origin) return;
   e.respondWith(caches.open(CACHE).then(c => c.match(e.request, { ignoreSearch: true })).then(r => r ?? fetch(e.request)));
 });
 

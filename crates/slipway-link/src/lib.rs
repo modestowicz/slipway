@@ -10,7 +10,9 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use data_encoding::BASE32_NOPAD;
-use iroh::EndpointAddr;
+use iroh::{EndpointAddr, RelayMap, RelayUrl, TransportAddr};
+#[cfg(test)]
+use iroh::SecretKey;
 use iroh_tickets::endpoint::EndpointTicket;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -147,6 +149,41 @@ fn unreply(mut value: Value) -> Result<Value, String> {
     Err(value.get("error").and_then(Value::as_str).unwrap_or("invalid reply").to_string())
 }
 
+/// `url` without the trailing dot of its host. iroh's n0 relay hosts are fully qualified (`….iroh.link.`), and
+/// WebKit rejects the relay's certificate for the dotted name, so the phone could not reach the relay.
+pub fn dotless(url: &RelayUrl) -> RelayUrl {
+    let mut dotless = (**url).clone();
+    // A host that is only a dot (from a crafted ticket) stays as it is: the dial fails instead of a panic.
+    match url.host_str().and_then(|h| h.strip_suffix('.')) {
+        Some(host) if dotless.set_host(Some(host)).is_ok() => dotless.into(),
+        _ => url.clone(),
+    }
+}
+
+/// n0's default relays, with dotless hosts.
+pub fn n0_relays() -> RelayMap {
+    iroh::defaults::prod::default_relay_map()
+        .relays::<Vec<_>>()
+        .into_iter()
+        .map(|relay| {
+            let mut relay = (*relay).clone();
+            relay.url = dotless(&relay.url);
+            relay
+        })
+        .collect()
+}
+
+/// `addr` with dotless relay URLs: tickets and addresses from before the fix carry dotted ones.
+pub fn dotless_addr(addr: EndpointAddr) -> EndpointAddr {
+    EndpointAddr::from_parts(
+        addr.id,
+        addr.addrs.into_iter().map(|a| match a {
+            TransportAddr::Relay(url) => TransportAddr::Relay(dotless(&url)),
+            a => a,
+        }),
+    )
+}
+
 fn err(e: impl fmt::Display) -> String {
     e.to_string()
 }
@@ -188,5 +225,19 @@ mod tests {
         assert_eq!(unreply(reply(Ok(json!(5)))), Ok(json!(5)));
         assert_eq!(unreply(reply(Err("no".into()))), Err("no".into()));
         assert!(unreply(json!({})).is_err());
+    }
+
+    #[test]
+    fn dotless_relays() {
+        let urls = n0_relays().urls::<Vec<RelayUrl>>();
+        assert_eq!(urls.len(), iroh::defaults::prod::default_relay_map().len());
+        assert!(urls.iter().all(|u| !u.host_str().unwrap().ends_with('.')), "{urls:?}");
+        let url: RelayUrl = "https://relay.example.com/".parse().unwrap();
+        assert_eq!(dotless(&url), url);
+        let dot: RelayUrl = "https://./".parse().unwrap();
+        assert_eq!(dotless(&dot), dot);
+        let dotted: RelayUrl = "https://euc1-1.relay.n0.iroh.link./".parse().unwrap();
+        let addr = dotless_addr(EndpointAddr::new(SecretKey::generate().public()).with_relay_url(dotted));
+        assert_eq!(addr.relay_urls().next().unwrap().to_string(), "https://euc1-1.relay.n0.iroh.link/");
     }
 }

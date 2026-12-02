@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use iroh::endpoint::presets;
-use iroh::{Endpoint, EndpointAddr, SecretKey};
+use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey};
 use iroh_tickets::endpoint::EndpointTicket;
 use js_sys::{Function, JSON, Promise, Uint8Array};
 use slipway_link::{Client, Output, TerminalInput, Ticket};
@@ -34,7 +34,13 @@ pub async fn connect(key: Vec<u8>, addr_or_ticket: String, name: Option<String>)
             (addr.into(), None)
         }
     };
-    let endpoint = Endpoint::builder(presets::N0).secret_key(SecretKey::from_bytes(&key)).bind().await.map_err(err)?;
+    let addr = slipway_link::dotless_addr(addr);
+    let endpoint = Endpoint::builder(presets::N0)
+        .relay_mode(RelayMode::Custom(slipway_link::n0_relays()))
+        .secret_key(SecretKey::from_bytes(&key))
+        .bind()
+        .await
+        .map_err(err)?;
     let client = Client::connect(&endpoint, addr.clone(), secret, name.as_deref()).await;
     match client {
         Ok(client) => {

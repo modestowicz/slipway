@@ -55,7 +55,7 @@ The phone app is served from GitHub Pages at <https://modestowicz.github.io/slip
 - Pages caches files for 10 minutes. The browser checks `sw.js` past that cache, and the new worker fetches the app shell with `cache: 'reload'`, so it never stores a mix of old and new files.
 - Security: whoever controls the GitHub repo or account controls the code the phone runs, and so code that can reach the desktop's feature terminals through a paired phone.
 
-The phone endpoint uses n0's relays and address lookup (`presets::N0`). A browser cannot send UDP, so it only reaches the desktop through a relay: the test server (`cargo run -p slipway-link --example test-server`) runs a local HTTP relay and prints its pairing ticket.
+The phone endpoint uses n0's relays and address lookup (`presets::N0`). A browser cannot send UDP, so it only reaches the desktop through a relay: the test server (`cargo run -p slipway-link --example test-server`) runs a local HTTP relay and prints its pairing ticket. Both ends bind with `slipway_link::n0_relays()`, n0's relays without the trailing dot iroh gives their hosts (`euc1-1.relay.n0.iroh.link.`): WebKit rejects the relay's certificate for the dotted name. The phone also strips the dot from the address it dials (`dotless_addr`), so tickets and stored addresses from older desktops work when they carry the relay URL; a relay found through address lookup keeps the dot until the desktop is updated. A configured `relay_url` is made dotless too. The phone's service worker leaves other origins alone, so the relay's `/ping` goes to the network.
 
 ## Project layout
 

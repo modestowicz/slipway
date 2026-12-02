@@ -101,9 +101,9 @@ pub async fn start(app: &AppHandle) -> Result<Endpoint, String> {
         false => match read_config(app)?.relay_url {
             Some(url) => {
                 let url = url.parse().map_err(|e| format!("relay_url {url}: {e}"))?;
-                Endpoint::builder(presets::N0).relay_mode(RelayMode::custom([url]))
+                Endpoint::builder(presets::N0).relay_mode(RelayMode::custom([slipway_link::dotless(&url)]))
             }
-            None => Endpoint::builder(presets::N0),
+            None => Endpoint::builder(presets::N0).relay_mode(RelayMode::Custom(slipway_link::n0_relays())),
         },
     };
     let endpoint = builder
