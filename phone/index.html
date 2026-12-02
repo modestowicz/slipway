@@ -15,13 +15,14 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="../web/vendor/xterm/xterm.css">
   <link rel="stylesheet" href="style.css">
-  <script src="../web/vendor/xterm/xterm.js"></script>
-  <script src="../web/vendor/xterm/addon-fit.js"></script>
-  <script src="../web/vendor/marked/marked.umd.js"></script>
-  <script src="../web/vendor/jsqr/jsQR.js"></script>
+  <script defer src="../web/vendor/xterm/xterm.js"></script>
+  <script defer src="../web/vendor/xterm/addon-fit.js"></script>
+  <script defer src="../web/vendor/marked/marked.umd.js"></script>
+  <script defer src="../web/vendor/jsqr/jsQR.js"></script>
   <script type="module" src="app.js"></script>
 </head>
 <body>
+  <div id="splash"><img src="icons/icon-192.png" alt="" width="96" height="96"><strong>Slipway</strong><small id="splash-status" role="status">Loading…</small></div>
   <p id="banner" class="banner" role="status" hidden></p>
   <button type="button" id="update" class="banner update" hidden>Update available, reload</button>
   <p id="error" class="banner error" role="alert" hidden></p>

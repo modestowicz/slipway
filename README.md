@@ -110,16 +110,17 @@ Each project can have a terminal command, set in **Preferences** > **General** (
 
 ### Phone
 
-**Phone** in the sidebar pairs a phone, so it can list projects and features, create features and use feature terminals. Slipway runs an [iroh](https://iroh.computer) endpoint; the phone app dials it end-to-end encrypted, through a relay (n0's public relays by default).
+**Phone** in the sidebar pairs a phone, so it can list projects and features, create features, edit their descriptions, merge them and use feature terminals. Slipway runs an [iroh](https://iroh.computer) endpoint; the phone app dials it end-to-end encrypted, through a relay (n0's public relays by default).
 
 - The dialog shows a QR code and its URL, `<phone app URL>#pair=<ticket>`. The ticket holds the desktop's endpoint ID, its relay URL and a one-time secret, valid for 10 minutes; the QR code is replaced when it expires while the dialog is open. Each open makes a new pairing and invalidates the previous one. Scan it with the phone camera, install the app, then scan again from the app.
 - **Paired phones** lists each phone's name and pairing date. **Unpair** (after a confirmation) removes it and closes its connections.
-- A phone can list projects, features and the archive, create features, and open feature terminals. A phone terminal is one more viewer of the feature's process: it can start the project's terminal command and type into it, so a paired phone can run anything the terminal can.
+- A phone can list projects, features and the archive, create features, edit a feature's description, merge a feature (with the desktop's rules: all phases **Done**, no errors), and open feature terminals. A phone terminal is one more viewer of the feature's process: it can start the project's terminal command and type into it, so a paired phone can run anything the terminal can.
+- At cold start the phone app shows a splash until its first connection attempt ends; with nothing paired it goes straight to install or pairing.
 - The endpoint starts with Slipway when a phone is paired, else on the first **Phone** open. A failed start shows in the dialog and is retried on the next open.
 - The endpoint's key is in `phone.key` in the app config folder; the phones know the desktop by it. A broken key file is an error in the dialog, not replaced, since a new key unpairs every phone: delete it by hand to start over.
 - `relay_url` in the config sets your own `iroh-relay` instead of n0's. Finding the desktop's relay still goes through n0's address lookup (`dns.iroh.link`).
 
-**Security**: anyone who sees the QR code within its 10 minutes can pair, and a paired phone can run commands in feature terminals. Unpair phones you no longer use. The relay sees only encrypted traffic.
+**Security**: anyone who sees the QR code within its 10 minutes can pair, and a paired phone can run commands in feature terminals and squash merge features into `main`. Unpair phones you no longer use. The relay sees only encrypted traffic.
 
 ### Merging a feature
 

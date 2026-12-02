@@ -12,8 +12,12 @@ test("parses routes", () => {
   assert.deepEqual(parseRoute("#/projects/p/features/f"), { view: "feature", project: "p", archived: false, feature: "f" });
   assert.deepEqual(parseRoute("#/projects/p/archive/f"), { view: "feature", project: "p", archived: true, feature: "f" });
   assert.deepEqual(parseRoute("#/projects/p/features/f/terminal"), { view: "terminal", project: "p", feature: "f" });
-  // A merged feature has no terminal.
-  assert.deepEqual(parseRoute("#/projects/p/archive/f/terminal"), { view: "feature", project: "p", archived: true, feature: "f" });
+  assert.deepEqual(parseRoute("#/projects/p/features/f/edit"), { view: "edit", project: "p", feature: "f" });
+  assert.deepEqual(parseRoute("#/projects/p/features/f/merge"), { view: "merge", project: "p", feature: "f" });
+  // A merged feature has no terminal and cannot be edited or merged.
+  for (const action of ["terminal", "edit", "merge"]) {
+    assert.deepEqual(parseRoute(`#/projects/p/archive/f/${action}`), { view: "feature", project: "p", archived: true, feature: "f" });
+  }
   assert.deepEqual(parseRoute(phaseHash("p", "f", true, "10 a#b.md")), { view: "phase", project: "p", archived: true, feature: "f", phase: "10 a#b.md" });
   assert.equal(featureHash("p", "f"), "#/projects/p/features/f");
 });

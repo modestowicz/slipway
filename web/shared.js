@@ -38,3 +38,11 @@ export function featureStatus(f) {
 }
 
 export const statusDot = status => h('span', { class: `dot ${status}`, role: 'img', 'aria-label': LABELS[status], title: LABELS[status] });
+
+// Why the feature cannot be merged yet, or null. The backend checks the same.
+export function mergeBlocker(feature) {
+  if (!feature.phases.length) return 'The feature has no phases yet';
+  if (feature.error || feature.phases.some(p => p.error)) return 'Fix the errors first';
+  if (feature.phases.some(p => p.status !== 'done')) return 'All phases must be Done';
+  return null;
+}

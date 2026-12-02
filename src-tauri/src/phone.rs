@@ -16,7 +16,10 @@ use slipway_link::{ALPN, Handler, PAIRING_TTL, Pairing, Server, TerminalHandle, 
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::broadcast;
 
-use crate::{create_feature, get_archive, get_feature, list_features, list_projects, read_config, terminal, update_config};
+use crate::{
+    create_feature, get_archive, get_feature, list_features, list_projects, merge_feature, read_config, set_feature_description,
+    terminal, update_config,
+};
 
 /// Where the phone app is served; the QR code opens it with the pairing ticket.
 const PHONE_URL: &str = "https://modestowicz.github.io/slipway/phone/";
@@ -203,6 +206,15 @@ impl Handler for PhoneHandler {
             "get_archive" => without_path(get_archive(app, arg("project")?)?),
             "create_feature" => {
                 create_feature(app, arg("project")?, arg("name")?, arg("title")?, arg("description")?)?;
+                Value::Null
+            }
+            "set_feature_description" => {
+                set_feature_description(app, arg("project")?, arg("feature")?, arg("description")?)?;
+                Value::Null
+            }
+            // Stops the feature's terminal: a phone attached to it sees the exit.
+            "merge_feature" => {
+                merge_feature(app, arg("project")?, arg("feature")?)?;
                 Value::Null
             }
             _ => return Err(format!("not allowed from a phone: {cmd}")),

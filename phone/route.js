@@ -1,15 +1,16 @@
 // Pure helpers, without the DOM or the WASM, so `node --test` covers them (tests/phone/route.test.js).
 
 // The screen for a hash, like the desktop's: `#/projects/<p>` (backlog), `/archive`, `/new`, `/features/<f>` and
-// `/archive/<f>`, each with `/phases/<file>` (encoded) or, for an open feature, `/terminal`. Anything else lists projects.
+// `/archive/<f>`, each with `/phases/<file>` (encoded) or, for an open feature, `/terminal`, `/edit` or `/merge`.
+// Anything else lists projects.
 export function parseRoute(hash) {
-  const m = /^#\/projects\/([^/]+)(?:\/(new)|\/(archive|features)(?:\/([^/]+)(?:\/(terminal)|\/phases\/([^/]+))?)?)?$/.exec(hash);
+  const m = /^#\/projects\/([^/]+)(?:\/(new)|\/(archive|features)(?:\/([^/]+)(?:\/(terminal|edit|merge)|\/phases\/([^/]+))?)?)?$/.exec(hash);
   if (!m) return { view: 'projects' };
-  const [, project, isNew, kind, feature, terminal, phase] = m;
+  const [, project, isNew, kind, feature, action, phase] = m;
   const archived = kind === 'archive';
   if (isNew) return { view: 'new', project };
   if (!feature) return { view: 'features', project, archived };
-  if (terminal && !archived) return { view: 'terminal', project, feature };
+  if (action && !archived) return { view: action, project, feature };
   if (phase) return { view: 'phase', project, archived, feature, phase: decode(phase) };
   return { view: 'feature', project, archived, feature };
 }

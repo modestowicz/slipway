@@ -1,5 +1,5 @@
 import * as api from './api.js';
-import { STATUSES, LABELS, h, markdown, slugify, featureStatus, statusDot } from './shared.js';
+import { STATUSES, LABELS, h, markdown, slugify, featureStatus, statusDot, mergeBlocker } from './shared.js';
 
 const $ = id => document.getElementById(id);
 
@@ -494,14 +494,6 @@ async function openPhone() {
   dialog.showModal();
   refreshDevices();
   pair();
-}
-
-// Why the feature cannot be merged yet, or null. The backend checks the same.
-function mergeBlocker(feature) {
-  if (!feature.phases.length) return 'The feature has no phases yet';
-  if (feature.error || feature.phases.some(p => p.error)) return 'Fix the errors first';
-  if (feature.phases.some(p => p.status !== 'done')) return 'All phases must be Done';
-  return null;
 }
 
 function openMerge() {

@@ -1,5 +1,5 @@
 import * as api from './api.js';
-import { STATUSES, LABELS, h, markdown, slugify, featureStatus, statusDot } from '../web/shared.js';
+import { STATUSES, LABELS, h, markdown, slugify, featureStatus, statusDot, mergeBlocker } from '../web/shared.js';
 import { parseRoute, projectHash, featureHash, phaseHash, pairTicket, defaultName } from './route.js';
 
 const $ = id => document.getElementById(id);
@@ -52,10 +52,22 @@ async function connect() {
     showBanner(null);
     load();
   } catch (reason) {
-    closed(reason);
+    // Awaited, so a refused hello renders setup before the splash hides.
+    await closed(reason);
   } finally {
     connecting = false;
+    hideSplash();
   }
+}
+
+// The splash in index.html stays until the first connect attempt ends or the setup screen shows.
+function hideSplash() {
+  const splash = document.getElementById('splash');
+  if (!splash || splash.classList.contains('hide')) return;
+  splash.classList.add('hide');
+  // No transition under reduced motion: remove at once.
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) splash.remove();
+  else setTimeout(() => splash.remove(), 150);
 }
 
 async function closed(reason) {
@@ -91,6 +103,8 @@ let shownKey = '';
 
 async function load() {
   const seq = ++loadSeq;
+  // Only the skeleton of the screen still asked for is busy.
+  if (shownKey.split('\n')[0] !== location.hash) main.removeAttribute('aria-busy');
   if (!paired || pairTicket(location.hash)) {
     // Rebuilt only when it changes, so a change event does not stop a scan, clear the form or pair again.
     const key = `setup:${paired}:${inBrowser}:${!!installPrompt}:${location.hash}`;
@@ -110,13 +124,27 @@ async function load() {
     shownKey = `${location.hash}\n`;
     return;
   }
+  // Forms: loaded once on entry and not rebuilt by change events or a lost connection, so typing is not lost.
+  const form = route.view === 'edit' || route.view === 'merge';
+  if (form && shownKey === `${location.hash}\n`) return;
   if (!api.isConnected()) {
     // Another screen's content stays up only for its own hash.
-    if (shownKey.split('\n')[0] !== location.hash) {
+    if (shownKey.split('\n')[0] !== location.hash && shownKey !== `offline:${location.hash}`) {
       main.replaceChildren(h('p', { class: 'empty' }, 'Connecting to the desktop…'));
-      shownKey = `${location.hash}\n`;
+      // Not the hash's own key: once connected, the skeleton replaces this.
+      shownKey = `offline:${location.hash}`;
     }
     return;
+  }
+  if (form) {
+    shownKey = `${location.hash}\n`;
+    return FORMS[route.view](route);
+  }
+  // A new screen shows at once, with a skeleton until its data comes; a change event updates it in place.
+  if (shownKey.split('\n')[0] !== location.hash) {
+    render(SKELETONS[route.view](route));
+    main.setAttribute('aria-busy', 'true');
+    shownKey = `${location.hash}\n`;
   }
   try {
     const data = await fetchData(route);
@@ -124,11 +152,23 @@ async function load() {
     const key = `${location.hash}\n${JSON.stringify(data)}`;
     if (key === shownKey) return;
     shownKey = key;
-    main.replaceChildren(...SCREENS[route.view](route, data).flat().filter(c => c != null && c !== false && c !== ''));
-    scrollTo(0, 0);
+    render(SCREENS[route.view](route, data));
   } catch (err) {
-    if (seq === loadSeq) showError(`Load failed: ${message(err)}`);
+    if (seq !== loadSeq) return;
+    showError(`Load failed: ${message(err)}`);
+    // A skeleton left up would shimmer forever.
+    if (main.querySelector('.skeletons')) {
+      main.querySelectorAll('.skeletons').forEach(el => el.remove());
+      main.removeAttribute('aria-busy');
+      main.append(h('p', { class: 'empty' }, `Could not load: ${message(err)}`));
+    }
   }
+}
+
+function render(children) {
+  main.removeAttribute('aria-busy');
+  main.replaceChildren(...children.flat().filter(c => c != null && c !== false && c !== ''));
+  scrollTo(0, 0);
 }
 
 async function fetchData({ view, project, archived, feature }) {
@@ -145,14 +185,40 @@ async function fetchData({ view, project, archived, feature }) {
 
 // --- Screens ---
 
+const CHEVRON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+
+// `back`: the parent's hash, shown as a round back button, or an element to lead with (the Projects logo).
 const top = (back, backLabel, title, ...extra) => h('header', { class: 'top' },
-  back && h('a', { class: 'back', href: back }, `‹ ${backLabel}`),
+  typeof back === 'string' ? h('a', { class: 'back', href: back, 'aria-label': `Back to ${backLabel}`, innerHTML: CHEVRON }) : back,
   h('h1', {}, title), ...extra);
+const logo = () => h('img', { class: 'logo', src: '../web/icon.svg', alt: '', width: 32, height: 32 });
+
+const tabs = (project, archived) => h('nav', { class: 'tabs' },
+  h('a', { href: projectHash(project), class: archived ? '' : 'selected' }, 'Backlog'),
+  h('a', { href: projectHash(project, true), class: archived ? 'selected' : '' }, 'Archive'));
+const newButton = project => h('a', { class: 'button primary new', href: `${projectHash(project)}/new` }, 'New feature');
+
+// Titles from loaded data, so a screen opened from a list shows its title at once, not the folder or file name.
+// Keys: `<project>/<feature>` and `<project>/<feature>/<phase file>`.
+const titles = new Map();
+const known = (key, title) => (titles.set(key, title), title);
+const titleOf = key => titles.get(key) ?? h('span', { class: 'skeleton title', 'aria-hidden': 'true' });
+
+// Placeholders, n of a kind (`row`, `line`, `block`), for a screen whose data has not come yet.
+const skeleton = (kind, n = 1) => h('div', { class: 'skeletons', 'aria-hidden': 'true' },
+  Array.from({ length: n }, () => h('div', { class: `skeleton ${kind}` })));
+
+// Built from what the route knows: the title and back link of the screen to come.
+const SKELETONS = {
+  projects: () => [top(logo(), '', 'Projects'), skeleton('row', 3)],
+  features: ({ project, archived }) => [top('#/', 'Projects', project), tabs(project, archived), !archived && newButton(project), skeleton('row', 4)],
+  feature: ({ project, archived, feature }) => [top(projectHash(project, archived), project, titleOf(`${project}/${feature}`)), skeleton('line', 3), skeleton('block', 3)],
+  phase: ({ project, archived, feature, phase }) => [top(featureHash(project, feature, archived), titles.get(`${project}/${feature}`) ?? feature, titleOf(`${project}/${feature}/${phase}`)), skeleton('line meta'), skeleton('line', 5)],
+};
 
 const SCREENS = {
   projects: (_, projects) => [
-    h('div', { class: 'brand' }, h('img', { src: '../web/icon.svg', alt: '', width: 28, height: 28 }), 'Slipway'),
-    top(null, '', 'Projects'),
+    top(logo(), '', 'Projects'),
     projects.length
       ? h('ul', { class: 'list' }, projects.map(p => h('li', {}, h('a', { href: projectHash(p.name) },
         h('strong', {}, p.name), p.description.trim() && h('small', {}, p.description.trim().split('\n')[0])))))
@@ -161,14 +227,12 @@ const SCREENS = {
 
   features: ({ project, archived }, features) => [
     top('#/', 'Projects', project),
-    h('nav', { class: 'tabs' },
-      h('a', { href: projectHash(project), class: archived ? '' : 'selected' }, 'Backlog'),
-      h('a', { href: projectHash(project, true), class: archived ? 'selected' : '' }, 'Archive')),
-    !archived && h('a', { class: 'button primary new', href: `${projectHash(project)}/new` }, 'New feature'),
+    tabs(project, archived),
+    !archived && newButton(project),
     features.length
       ? h('ul', { class: 'list' }, features.map(f => h('li', {}, h('a', { href: featureHash(project, f.name, archived) },
         !archived && statusDot(featureStatus(f)),
-        h('strong', {}, f.title, errorIcon(f.error)),
+        h('strong', {}, known(`${project}/${f.name}`, f.title), errorIcon(f.error)),
         h('small', {}, archived ? `${f.phases.length} ${f.phases.length === 1 ? 'phase' : 'phases'}` : f.name)))))
       : h('p', { class: 'empty' }, archived ? 'No merged features yet.' : 'No open features in this project.'),
   ],
@@ -177,9 +241,9 @@ const SCREENS = {
     // A merged feature is done as a whole; otherwise an invalid phase counts as blocked, as on the desktop.
     const groupOf = p => (archived ? 'done' : p.error ? 'blocked' : p.status);
     return [
-      top(projectHash(project, archived), project, feature.title, errorIcon(feature.error)),
+      top(projectHash(project, archived), project, known(`${project}/${feature.name}`, feature.title), errorIcon(feature.error)),
       h('code', { class: 'path' }, feature.name),
-      command && h('a', { class: 'button primary', id: 'terminal', href: `${featureHash(project, feature.name)}/terminal` }, 'Terminal'),
+      !archived && actions(project, feature, command),
       feature.error && h('p', { class: 'form-error' }, feature.error),
       feature.description?.trim() && markdown(feature.description),
       feature.phases.length ? '' : h('p', { class: 'empty' }, 'No phases yet.'),
@@ -188,7 +252,7 @@ const SCREENS = {
         return phases.length > 0 && h('section', { class: `group ${status}` },
           h('h2', {}, LABELS[status], ' ', h('span', { class: 'count' }, phases.length)),
           phases.map(p => h('a', { class: 'card', href: phaseHash(project, feature.name, archived, p.file) },
-            h('strong', {}, p.name, errorIcon(p.error)),
+            h('strong', {}, known(`${project}/${feature.name}/${p.file}`, p.name), errorIcon(p.error)),
             h('span', { class: 'status' }, LABELS[status]),
             p.description.trim() && markdown(p.description.trim().split('\n').slice(0, 3).join('\n')))));
       }),
@@ -203,7 +267,7 @@ const SCREENS = {
     if (!phase) return [top(back, feature.title, 'Phase not found'), h('p', { class: 'empty' }, `${file} is gone.`)];
     const status = archived ? 'done' : phase.error ? 'blocked' : phase.status;
     return [
-      top(back, feature.title, phase.name, errorIcon(phase.error)),
+      top(back, feature.title, known(`${project}/${feature.name}/${file}`, phase.name), errorIcon(phase.error)),
       h('div', { class: `meta ${status}` },
         h('span', { class: 'status' }, LABELS[status]),
         h('code', {}, phase.file),
@@ -217,6 +281,128 @@ const SCREENS = {
 function errorIcon(error) {
   return error && h('span', { class: 'error-icon', role: 'img', title: error, 'aria-label': `Error: ${error}` }, '!');
 }
+
+// The open feature's actions. A blocked Merge shows why below the row.
+function actions(project, feature, command) {
+  const hash = featureHash(project, feature.name);
+  const blocker = mergeBlocker(feature);
+  return h('div', { class: 'actions' },
+    h('div', { class: 'buttons' },
+      command && h('a', { class: 'button primary', id: 'terminal', href: `${hash}/terminal` }, 'Terminal'),
+      h('a', { class: 'button', id: 'edit', href: `${hash}/edit` }, 'Edit description'),
+      blocker ? h('button', { type: 'button', id: 'merge', disabled: true, 'aria-describedby': 'merge-blocker' }, 'Merge')
+        : h('a', { class: 'button', id: 'merge', href: `${hash}/merge` }, 'Merge')),
+    blocker && h('small', { id: 'merge-blocker' }, blocker));
+}
+
+// Shows the form's skeleton, loads the feature once, then calls fill(feature) to build the form; a load error shows instead.
+let formSeq = 0;
+async function formScreen({ project, feature }, title, fill) {
+  const seq = ++formSeq;
+  const hash = location.hash;
+  // Left, or entered again meanwhile.
+  const stale = () => seq !== formSeq || location.hash !== hash;
+  const back = featureHash(project, feature);
+  main.replaceChildren(top(back, titles.get(`${project}/${feature}`) ?? feature, title), skeleton('line', 2), skeleton('block'));
+  main.setAttribute('aria-busy', 'true');
+  scrollTo(0, 0);
+  let found;
+  try {
+    found = await api.getFeature(project, feature);
+  } catch (err) {
+    if (stale()) return;
+    // The hash's key stays, so change events do not reload it: leaving and coming back tries again.
+    render([top(back, feature, title), h('p', { class: 'empty' }, `Could not load: ${message(err)}`)]);
+    return;
+  }
+  if (stale()) return;
+  render([top(back, found.title, title), ...fill(found)]);
+}
+
+const FORMS = {
+  edit: route => formScreen(route, 'Edit description', feature => {
+    const { project } = route;
+    const description = h('textarea', { name: 'description', rows: 12, required: true, value: feature.description });
+    const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+    const submit = h('button', { type: 'submit', class: 'primary' }, 'Save');
+    description.addEventListener('input', () => { error.hidden = true; });
+
+    async function save(e) {
+      e.preventDefault();
+      if (!description.value.trim()) {
+        error.textContent = 'A feature needs a description.';
+        error.hidden = false;
+        return;
+      }
+      submit.disabled = true;
+      try {
+        // The form is not rebuilt on changes: do not overwrite what the desktop or an agent wrote meanwhile.
+        const fresh = await api.getFeature(project, feature.name);
+        if (fresh.description !== feature.description) {
+          throw 'The description changed on the desktop meanwhile. Copy your text, then leave and edit again.';
+        }
+        await api.setFeatureDescription(project, feature.name, description.value);
+        // Replaced, so Back does not return to the form.
+        if (form.isConnected) location.replace(featureHash(project, feature.name));
+      } catch (err) {
+        if (!form.isConnected) return showError(message(err));
+        error.textContent = message(err);
+        error.hidden = false;
+      } finally {
+        submit.disabled = false;
+      }
+    }
+
+    const form = h('form', { class: 'form', onsubmit: save },
+      h('label', {}, h('span', {}, 'Description and plan'), description),
+      error,
+      submit);
+    return [form];
+  }),
+
+  merge: route => formScreen(route, 'Merge', feature => {
+    const { project } = route;
+    const blocker = mergeBlocker(feature);
+    const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+    const submit = h('button', { type: 'submit', class: 'primary danger' }, 'Merge');
+    const archive = featureHash(project, feature.name, true);
+
+    async function merge(e) {
+      e.preventDefault();
+      error.hidden = true;
+      submit.disabled = true;
+      try {
+        await api.mergeFeature(project, feature.name);
+        // Replaced, so Back does not return to the merge of an archived feature.
+        if (form.isConnected) location.replace(archive);
+      } catch (err) {
+        let text = message(err);
+        // The merge is in, only the cleanup failed: the feature is in the archive now.
+        if (text.startsWith('merged, but')) {
+          if (form.isConnected) location.replace(archive);
+          return showError(text);
+        }
+        // The reply was lost, not the merge refused.
+        if (!api.isConnected()) text += '. The merge may have finished: check the archive.';
+        if (!form.isConnected) return showError(text);
+        // Git's stderr, for example uncommitted changes or a conflict.
+        error.textContent = text;
+        error.hidden = false;
+      } finally {
+        submit.disabled = false;
+      }
+    }
+
+    const form = h('form', { class: 'form', onsubmit: merge },
+      h('p', {}, `Squash merge ${feature.title} into main as one commit and remove its worktree?`),
+      h('code', { class: 'path' }, feature.name),
+      blocker ? h('p', { class: 'form-error' }, blocker) : error,
+      h('div', { class: 'buttons' },
+        h('a', { class: 'button', href: featureHash(project, feature.name) }, 'Cancel'),
+        !blocker && submit));
+    return [form];
+  }),
+};
 
 function renderNew({ project }) {
   const name = h('input', { name: 'name', required: true, maxLength: 100, autocomplete: 'off', spellcheck: true });
@@ -268,6 +454,7 @@ let pairError = null;
 let stopScan = () => {};
 
 function renderSetup() {
+  hideSplash();
   shownKey = '';
   closeTerminal();
   const ticket = pairTicket(location.hash);
@@ -353,7 +540,7 @@ function renderSetup() {
   }
 
   main.replaceChildren(
-    top(paired ? '#/' : null, 'Cancel', 'Pair with Slipway'),
+    top(paired ? '#/' : null, 'Projects', 'Pair with Slipway'),
     h('p', {}, 'On the desktop, open Slipway\'s Phone dialog and scan its QR code, or paste its URL.'),
     h('form', { class: 'form', onsubmit: pair },
       scan, video,
@@ -425,7 +612,7 @@ function renderTerminal({ project, feature }) {
       } }, label)));
     t.note = h('small', { class: 'muted' });
     main.replaceChildren(h('div', { class: 'terminal-screen' },
-      top(featureHash(project, feature), feature, 'Terminal', t.note), el, keys));
+      top(featureHash(project, feature), titles.get(key) ?? feature, titles.get(key) ?? feature, t.note), el, keys));
     xterm.open(el);
     new ResizeObserver(() => { if (el.offsetWidth) fit.fit(); }).observe(el);
     fit.fit();
@@ -515,5 +702,8 @@ paired = await api.isPaired().catch(err => {
   showError(`Could not read the pairing: ${message(err)}`);
   return false;
 });
+// Backstop: `api.connect()` and `isPaired()` have no timeout, so a stalled relay or IndexedDB must not keep the splash up.
+setTimeout(hideSplash, 10000);
+if (paired) document.getElementById('splash-status').textContent = 'Connecting to the desktop…';
 connect();
 load();
