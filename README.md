@@ -6,6 +6,8 @@
 
 <p align="center">A desktop kanban board for AI coding agents working in git worktrees.</p>
 
+<p align="center"><a href="https://modestowicz.github.io/slipway/">Product page and downloads</a></p>
+
 Slipway shows the plan and progress of every feature you develop with an AI coding agent such as Claude Code. Each feature lives in its own git worktree, and its plan is a set of markdown files: one file per implementation phase, each with a status. The agent reads and writes these files with its own file tools. Slipway watches them and shows each feature as a live board with four columns: **Todo**, **In progress**, **Blocked** and **Done**.
 
 Slipway also creates projects and features (git repos and worktrees), runs your agent in a built-in terminal, and squash-merges a finished feature into `main`.
@@ -27,7 +29,22 @@ A typical flow:
 
 ## Install
 
-There are no prebuilt releases yet. Build Slipway from source:
+Download Slipway from the [product page](https://modestowicz.github.io/slipway/#download) or the [latest release](https://github.com/modestowicz/slipway/releases/latest):
+
+- macOS (Apple silicon and Intel): `Slipway-macos-universal.dmg`
+- Windows x64: `Slipway-windows-x64-setup.exe`
+- Linux x86_64: `Slipway-linux-x86_64.AppImage` or `Slipway-linux-amd64.deb`
+- Linux ARM64: `Slipway-linux-aarch64.AppImage` or `Slipway-linux-arm64.deb`
+
+The apps are not signed. To open them the first time:
+
+- macOS: open the app once, then choose **System Settings > Privacy & Security > Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Slipway.app`.
+- Windows: choose **More info > Run anyway** in SmartScreen.
+- Linux: `chmod +x` the AppImage, or install the package with `sudo apt install ./Slipway-linux-amd64.deb` (`arm64` on ARM).
+
+Slipway runs `git` for all repository changes, so git must be installed. It looks for `git` in `PATH`, then in `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin` (an app started from Finder or the Dock does not get your shell's `PATH`). Your git config applies, including hooks and commit signing. Commit signing that asks for a passphrase in a terminal fails.
+
+### Build from source
 
 1. Install a Rust toolchain, Node.js 22 or later, and the [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/) (WebKitGTK on Linux).
 2. Build it:
@@ -38,8 +55,6 @@ There are no prebuilt releases yet. Build Slipway from source:
    ```
 
 To run it without installing: `npm run tauri dev`.
-
-Slipway runs `git` for all repository changes, so git must be installed. It looks for `git` in `PATH`, then in `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin` (an app started from Finder or the Dock does not get your shell's `PATH`). Your git config applies, including hooks and commit signing. Commit signing that asks for a passphrase in a terminal fails.
 
 ## Getting started
 
@@ -248,7 +263,7 @@ Slipway never deletes projects. It deletes only a merged or removed feature's wo
 - Windows 11 snap layouts do not show on hover of the maximize button. Double-clicking the title bar always maximizes, even when the macOS setting says minimize or do nothing.
 - The replay after a window reload holds only the last 256 KiB of output, so terminal modes a program set before that (bracketed paste, mouse tracking, cursor keys) are lost until the program sets them again.
 - A background process that keeps the terminal open delays the exit message until it ends.
-- The phone always goes through a relay (a browser cannot dial IP addresses), so it needs internet on both ends, and finding the desktop depends on n0's address lookup even with `relay_url`. iOS suspends the phone app in the background, which drops the connection until it is in front again. Every call and keystroke goes through the relay, so the phone terminal lags by its round trip. Some iOS versions ask for camera permission at each launch of the installed phone app. The phone app's address is a placeholder until it is deployed.
+- The phone always goes through a relay (a browser cannot dial IP addresses), so it needs internet on both ends, and finding the desktop depends on n0's address lookup even with `relay_url`. iOS suspends the phone app in the background, which drops the connection until it is in front again. Every call and keystroke goes through the relay, so the phone terminal lags by its round trip. Some iOS versions ask for camera permission at each launch of the installed phone app.
 - **Keep awake** on Linux needs systemd-logind over the system D-Bus. Its request runs on the window's thread, so a slow bus can freeze the window until D-Bus times out, and delay the start while the setting is on. GNOME and KDE run their own automatic suspend, which may not honor logind's idle lock (unchecked).
 - There is no code signing, notarization or auto-update.
 
@@ -258,6 +273,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the project layout, tests and the bac
 
 ## License
 
-Copyright © 2026 Marcin Modestowicz. All rights reserved. The source is published for reference only: no license is granted to use, copy, modify or distribute it.
+Copyright © 2026 Marcin Modestowicz. Released under the [MIT License](LICENSE).
 
-The vendored libraries in `web/vendor/` keep their own licenses.
+The vendored libraries in `web/vendor/` keep their own licenses, each in its folder's `LICENSE`.

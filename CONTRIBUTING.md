@@ -19,6 +19,7 @@ The app has no `devUrl` and no build step: it loads `web/` directly.
 ```sh
 cargo test        # slipway-core (needs git) and slipway-link
 npm run test:ui   # builds the debug app (`tauri build --debug --no-bundle`), then drives it with tauri-driver; Linux only
+npm run test:site   # the product page: a download link for every release asset, every local link and #fragment resolves
 npm run test:phone  # the phone app's route and pairing URL parsing; the phone WASM in Node 22 against slipway-link's test server, skipped until `npm run build:phone`
 ```
 
@@ -49,13 +50,37 @@ Debian's `binaryen` (108) is too old: its output does not load. The JS API (`pho
 
 ### Deploy
 
-The phone app is served from GitHub Pages at <https://modestowicz.github.io/slipway/phone/> (`PHONE_URL` in `src-tauri/src/phone.rs`). The workflow `.github/workflows/phone.yml` runs on a push to `main` that touches the phone app, `web/`, `slipway-link` or the build files, and by hand: it runs `npm run build:phone`, writes the short commit hash into `phone/sw.js` as the cache version, and publishes `web/` and `phone/` (without `phone/wasm/`) at the site root. Set the repo's Pages source to GitHub Actions.
+The phone app is served from GitHub Pages at <https://modestowicz.github.io/slipway/phone/> (`PHONE_URL` in `src-tauri/src/phone.rs`), next to the product page at the site root. See [Pages](#pages) for the workflow.
 
 - Pages sets no headers, so the `Content-Security-Policy` is a `<meta>` tag in `phone/index.html`. It allows only same-site and `data:` images, so remote images in descriptions show on the desktop but not on the phone.
 - Pages caches files for 10 minutes. The browser checks `sw.js` past that cache, and the new worker fetches the app shell with `cache: 'reload'`, so it never stores a mix of old and new files.
 - Security: whoever controls the GitHub repo or account controls the code the phone runs, and so code that can reach the desktop's feature terminals through a paired phone.
 
 The phone endpoint uses n0's relays and address lookup (`presets::N0`). A browser cannot send UDP, so it only reaches the desktop through a relay: the test server (`cargo run -p slipway-link --example test-server`) runs a local HTTP relay and prints its pairing ticket. Both ends bind with `slipway_link::n0_relays()`, n0's relays without the trailing dot iroh gives their hosts (`euc1-1.relay.n0.iroh.link.`): WebKit rejects the relay's certificate for the dotted name. The phone also strips the dot from the address it dials (`dotless_addr`), so tickets and stored addresses from older desktops work when they carry the relay URL; a relay found through address lookup keeps the dot until the desktop is updated. A configured `relay_url` is made dotless too. The phone's service worker leaves other origins alone, so the relay's `/ping` goes to the network.
+
+## Pages
+
+`.github/workflows/pages.yml` publishes the GitHub Pages site <https://modestowicz.github.io/slipway/>. It runs on a push to `main` that touches `site/`, the phone app, `web/`, `slipway-link` or the build files, and by hand. It runs `npm run build:phone` and writes the short commit hash into `phone/sw.js` as the cache version. Then it publishes `web/` and `phone/` (without `phone/wasm/`), and the contents of `site/` at the site root:
+
+- `/`: the product page (`site/index.html`, `site/style.css`, screenshots in `site/img/`). No build step; it uses `web/icon.svg` by a relative path. Download links point to `releases/latest/download/<name>`, so a release needs no page change.
+- `/phone/`: the phone app.
+- `/web/`: the desktop UI, which the phone app imports (`web/shared.js`, vendored libraries).
+
+Set the repo's Pages source to GitHub Actions.
+
+## Release
+
+1. Bump `version` in `src-tauri/tauri.conf.json`, and in `package.json`, `src-tauri/Cargo.toml`, `crates/*/Cargo.toml` and `phone/wasm/Cargo.toml` to match. Run `npm install` and `cargo check` to update `package-lock.json` and `Cargo.lock`. Commit on `main`.
+2. On the Mac: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+`.github/workflows/release.yml` builds the app on every platform and publishes a GitHub Release with `--generate-notes` plus `.github/release-notes.md` (how to open the unsigned apps). It fails when the tag is not `v` plus the `tauri.conf.json` version. To rebuild a release's assets, run the workflow by hand with its tag: it replaces the assets on the existing release (or creates it, so a rerun after a failed upload works). The assets have fixed names, and the product page links to them as `https://github.com/modestowicz/slipway/releases/latest/download/<name>`:
+
+- `Slipway-macos-universal.dmg`
+- `Slipway-windows-x64-setup.exe`
+- `Slipway-linux-x86_64.AppImage`, `Slipway-linux-amd64.deb`
+- `Slipway-linux-aarch64.AppImage`, `Slipway-linux-arm64.deb`
+
+Linux builds run on Ubuntu 22.04: an AppImage runs only on a glibc as new as the build's or newer.
 
 ## Project layout
 
@@ -67,7 +92,9 @@ crates/slipway-link/   # phone protocol over iroh: frames, pairing ticket, clien
 phone/wasm/            # slipway-phone: wasm-bindgen wrapper over the slipway-link client; not a default member
 phone/pkg/             # its build output (`npm run build:phone`), not committed
 phone/                 # the phone PWA: index.html, app.js (screens), api.js (the only module that talks to the WASM, IndexedDB), route.js (pure, tested), sw.js, manifest, icons
-.github/workflows/     # phone.yml: builds the phone app and deploys it to GitHub Pages
+.github/workflows/     # pages.yml: builds the phone app, deploys site/, web/ and phone/ to GitHub Pages; release.yml: builds and publishes a release on a v* tag
+.github/release-notes.md # text added to every release: how to open the unsigned apps
+site/                  # the product page at the Pages site root: index.html, style.css, img/ (app screenshots); no build step
 .cargo/config.toml     # getrandom's browser backend for the wasm32 target
 src-tauri/             # Tauri v2 app: config file, commands over slipway-core, `change` event, terminals (portable-pty), phone endpoint (phone.rs)
                        # tauri.macos.conf.json: native window buttons over the sidebar's top row on macOS, replacing the window settings
@@ -81,6 +108,7 @@ web/vendor/marked/     # marked (markdown renderer), vendored UMD build; version
 web/vendor/jsqr/       # jsQR (QR codes from camera frames, for the phone app; iOS has no BarcodeDetector); version in VERSIONS
 tests/ui/              # UI tests over tauri-driver
 tests/phone/           # the phone app's pure parts, and the phone WASM against the test server; node --test
+tests/site/            # the product page's links; node --test
 backlog/               # Slipway's own backlog, in its own format
 ```
 

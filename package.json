@@ -2,6 +2,7 @@
   "name": "slipway",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -9,6 +10,7 @@
   "scripts": {
     "build:phone": "cargo build -p slipway-phone --profile phone --target wasm32-unknown-unknown && wasm-bindgen --target web --out-dir phone/pkg ${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/phone/slipway_phone.wasm && wasm-opt --strip-debug --strip-producers --enable-nontrapping-float-to-int --enable-bulk-memory --enable-reference-types --enable-multivalue --enable-sign-ext --enable-mutable-globals -Oz phone/pkg/slipway_phone_bg.wasm -o phone/pkg/slipway_phone_bg.wasm",
     "test:phone": "node --test tests/phone/*.test.js",
+    "test:site": "node --test tests/site/*.test.js",
     "test:ui": "tauri build --debug --no-bundle && node --test --test-concurrency=1 tests/ui/*.test.js",
     "tauri": "tauri"
   },

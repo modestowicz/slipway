@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Slipway</title>
+  <meta name="description" content="A desktop kanban board for AI coding agents working in git worktrees. For macOS, Windows and Linux.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Slipway">
+  <meta property="og:description" content="A desktop kanban board for AI coding agents working in git worktrees.">
+  <meta property="og:url" content="https://modestowicz.github.io/slipway/">
+  <meta property="og:image" content="https://modestowicz.github.io/slipway/img/board-light.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="web/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="./"><img src="web/icon.svg" alt="" width="32" height="32">Slipway</a>
+      <nav>
+        <a href="#download">Download</a>
+        <a href="#phone">Phone app</a>
+        <a href="https://github.com/modestowicz/slipway">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero wrap">
+      <img class="hero-logo" src="web/icon.svg" alt="Slipway logo" width="96" height="96">
+      <h1>Slipway</h1>
+      <p class="tagline">A desktop kanban board for AI coding agents working in git worktrees.</p>
+      <p class="lead">Each feature lives in its own git worktree, and its plan is a set of markdown files: one per implementation phase, each with a status. Your agent writes them, and Slipway shows every feature as a live board.</p>
+      <div class="cta">
+        <a class="button primary" id="download-button" href="#download">Download</a>
+        <a class="button" id="other-platforms" href="#download">Other platforms</a>
+      </div>
+      <p class="note">Free and open source. macOS, Windows and Linux.</p>
+      <picture class="shot">
+        <source srcset="img/board-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="img/board-light.png" alt="Slipway showing a feature board with To do, In progress, Blocked and Done columns" width="1200" height="800">
+      </picture>
+    </section>
+
+    <section class="wrap" id="how">
+      <h2>How it works</h2>
+      <ol class="steps">
+        <li class="todo"><h3>Create a feature</h3><p>Give it a name and a description. Slipway creates the worktree and branch, and adds instructions for the agent to its <code>CLAUDE.md</code>.</p></li>
+        <li class="inprogress"><h3>The agent plans</h3><p>In the feature's terminal, ask the agent to plan. It writes one markdown file per phase and asks you what it needs to know.</p></li>
+        <li class="blocked"><h3>The agent implements</h3><p>It works phase by phase. Each phase moves across the board as the agent updates its status, and blocks when it needs you.</p></li>
+        <li class="done"><h3>Merge</h3><p>When every phase is done, click <b>Merge</b>. Slipway squashes the feature into one commit on <code>main</code> and removes the worktree.</p></li>
+      </ol>
+    </section>
+
+    <section class="wrap" id="features">
+      <h2>Features</h2>
+      <div class="features">
+        <ul class="feature-list">
+          <li><h3>Live board from markdown</h3><p>Phases are plain files in the repo. Slipway watches them and updates the board as the agent edits them.</p></li>
+          <li><h3>Terminal per feature</h3><p>Run your agent, such as <code>claude</code>, in each worktree. It keeps running while you look at other features.</p></li>
+          <li><h3>Phone control</h3><p>Pair a phone to follow features, create them, merge them and type in their terminals, end-to-end encrypted over <a href="https://iroh.computer">iroh</a>.</p></li>
+          <li><h3>Squash merge</h3><p>One click turns a finished feature into one commit on <code>main</code>, with git's own safety checks.</p></li>
+          <li><h3>Agent instructions</h3><p>Every feature gets instructions in <code>CLAUDE.md</code>: how to plan, implement, get a review and commit, phase by phase.</p></li>
+        </ul>
+        <picture class="shot">
+          <source srcset="img/terminal-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="img/terminal-light.png" alt="A feature's terminal in Slipway, running git in the feature's worktree" width="1200" height="800" loading="lazy">
+        </picture>
+      </div>
+    </section>
+
+    <section class="wrap" id="download">
+      <h2>Download</h2>
+      <p>The latest release, for each platform. Slipway needs <a href="https://git-scm.com/downloads">git</a> installed.</p>
+      <div class="table-wrap">
+        <table class="downloads">
+          <thead><tr><th>Platform</th><th>File</th></tr></thead>
+          <tbody>
+            <tr data-os="mac"><td>macOS (Apple silicon and Intel)</td><td><a href="https://github.com/modestowicz/slipway/releases/latest/download/Slipway-macos-universal.dmg">Slipway-macos-universal.dmg</a></td></tr>
+            <tr data-os="windows"><td>Windows x64</td><td><a href="https://github.com/modestowicz/slipway/releases/latest/download/Slipway-windows-x64-setup.exe">Slipway-windows-x64-setup.exe</a></td></tr>
+            <tr data-os="linux"><td>Linux x86_64</td><td><a href="https://github.com/modestowicz/slipway/releases/latest/download/Slipway-linux-x86_64.AppImage">Slipway-linux-x86_64.AppImage</a><br><a href="https://github.com/modestowicz/slipway/releases/latest/download/Slipway-linux-amd64.deb">Slipway-linux-amd64.deb</a></td></tr>
+            <tr><td>Linux ARM64</td><td><a href="https://github.com/modestowicz/slipway/releases/latest/download/Slipway-linux-aarch64.AppImage">Slipway-linux-aarch64.AppImage</a><br><a href="https://github.com/modestowicz/slipway/releases/latest/download/Slipway-linux-arm64.deb">Slipway-linux-arm64.deb</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>First start</h3>
+      <p>The apps are not signed yet, so the system warns on the first open.</p>
+      <ul class="first-open">
+        <li><b>macOS</b>: open Slipway once, then click <b>Open Anyway</b> in <b>System Settings &gt; Privacy &amp; Security</b>. Or run <code>xattr -dr com.apple.quarantine /Applications/Slipway.app</code>.</li>
+        <li><b>Windows</b>: in the SmartScreen dialog, click <b>More info</b>, then <b>Run anyway</b>.</li>
+        <li><b>Linux</b>: <code>chmod +x Slipway-linux-x86_64.AppImage</code> and run it, or install the package with <code>sudo apt install ./Slipway-linux-amd64.deb</code> (<code>arm64</code> on ARM).</li>
+      </ul>
+      <p><a href="https://github.com/modestowicz/slipway/releases">All releases</a> · <a href="https://github.com/modestowicz/slipway#build-from-source">Build from source</a></p>
+    </section>
+
+    <section class="wrap" id="phone">
+      <h2>Phone app</h2>
+      <div class="phone">
+        <p>Follow your features from your phone: list projects and features, create features, edit descriptions, merge, and use the feature terminals. The phone dials your desktop end-to-end encrypted, through a relay.</p>
+        <p>To pair, click <b>Phone</b> in the desktop app's sidebar and scan the QR code with your phone camera. Install the app, then scan again from it.</p>
+        <p><a class="button" href="phone/">Open the phone app</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-row">
+      <span><img src="web/icon.svg" alt="" width="20" height="20"> Slipway</span>
+      <nav>
+        <a href="https://github.com/modestowicz/slipway">GitHub</a>
+        <a href="https://github.com/modestowicz/slipway#readme">Documentation</a>
+        <a href="https://github.com/modestowicz/slipway/blob/main/LICENSE">MIT License</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script>
+    // Points the hero button at the visitor's platform; without JS or on a phone it goes to #download.
+    (() => {
+      const base = 'https://github.com/modestowicz/slipway/releases/latest/download/';
+      const ua = navigator.userAgent;
+      const platform = navigator.userAgentData?.platform || ua;
+      // iPadOS Safari sends a Mac user agent; touch points tell it apart.
+      if (navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua))) return;
+      const os = /Mac/i.test(platform) ? ['macOS', 'Slipway-macos-universal.dmg']
+        : /Win/i.test(platform) ? ['Windows', 'Slipway-windows-x64-setup.exe']
+        : /Linux/i.test(platform) ? ['Linux', 'Slipway-linux-x86_64.AppImage']
+        : null;
+      if (!os) return;
+      const button = document.getElementById('download-button');
+      button.textContent = `Download for ${os[0]}`;
+      button.href = base + os[1];
+      // Linux ARM cannot be told apart reliably, so offer it beside the x86_64 button.
+      if (os[0] === 'Linux') {
+        const other = document.getElementById('other-platforms');
+        other.textContent = 'Linux ARM64';
+        other.href = base + 'Slipway-linux-aarch64.AppImage';
+        other.insertAdjacentHTML('afterend', ' <a class="button" href="#download">Other platforms</a>');
+      }
+    })();
+  </script>
+</body>
+</html>
