@@ -235,6 +235,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the project layout, tests and the bac
 
 ## License
 
-Copyright © 2026 Marcin Modestowicz. All rights reserved. The source is published for reference only: no license is granted to use, copy, modify or distribute it.
+Copyright © 2026 Marcin Modestowicz. Released under the [MIT License](LICENSE).
 
-The vendored libraries in `web/vendor/` keep their own licenses.
+The vendored libraries in `web/vendor/` keep their own licenses, each in its folder's `LICENSE`.

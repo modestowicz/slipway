@@ -2,6 +2,7 @@
 name = "slipway-link"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 # No default features, so the crate builds for the browser; the desktop turns them on in its own dependency.
