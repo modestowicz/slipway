@@ -166,12 +166,19 @@ pub fn merge_feature(repos: &Path, project: &str, name: &str) -> Result<(), Stri
         })
 }
 
-/// `git worktree remove <repos>/<project>-<name>`, without `--force`. Called after `merge_feature`.
-pub fn remove_feature(repos: &Path, project: &str, name: &str) -> Result<(), String> {
+/// `git worktree remove [--force] <repos>/<project>-<name>`, then `git branch -D <name>`. Called after `merge_feature`
+/// with `force = false`, and by Remove with `force = true`, which discards uncommitted and untracked changes.
+/// `-D`, because a squash-merged branch is never an ancestor of `main`. The caller prefixes the error with what it did.
+pub fn remove_feature(repos: &Path, project: &str, name: &str, force: bool) -> Result<(), String> {
     let root = project_root(repos, project, name)?;
     let worktree = repos.join(format!("{project}-{name}"));
     let path = worktree.to_str().ok_or("repos folder path is not UTF-8")?;
-    git(&root, &["worktree", "remove", path])
+    let args: &[&str] = if force { &["worktree", "remove", "--force", path] } else { &["worktree", "remove", path] };
+    git(&root, args).map_err(|e| {
+        let hint = args[..args.len() - 1].join(" ");
+        format!("the worktree was not removed: {e}\nRemove it with git {hint}, then delete the branch with git branch -D {name}.")
+    })?;
+    git(&root, &["branch", "-D", name])
         .map(drop)
-        .map_err(|e| format!("merged, but the worktree was not removed: {e}\nRemove it with git worktree remove."))
+        .map_err(|e| format!("the branch was not deleted: {e}\nDelete it with git branch -D {name}."))
 }

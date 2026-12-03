@@ -641,7 +641,7 @@ test('Merge is disabled while a phase is not done', async () => {
 const confirmMerge = async () => {
   await run(`document.getElementById('merge-feature').click()`);
   await until(`return document.getElementById('create').open`);
-  assert.equal(await run(`return document.querySelector('#create p').textContent`), 'Squash merge First into main as one commit and remove its worktree?');
+  assert.equal(await run(`return document.querySelector('#create p').textContent`), 'Squash merge First into main as one commit and remove its worktree and branch?');
   assert.match(await run(`return document.querySelector('#create .path').textContent`), /Created-first$/);
   await run(`document.querySelector('#create button[type=submit]').click()`);
 };
@@ -677,10 +677,52 @@ test('Merge merges into main, removes the worktree and opens the archive', async
   // One squashed commit named after the feature, not the worktree's commit.
   assert.equal(git('-C', 'Created', 'log', '-1', '--format=%s').trim(), 'First');
   assert.equal(git('-C', 'Created', 'log', '-1', '--format=%P').trim(), old);
+  assert.equal(git('-C', 'Created', 'branch', '--list', 'first'), '');
   // Back on the Backlog tab, the other open feature: the merged one's feature and phase are gone.
   await sidebarTab('Backlog');
   await until(`return location.hash === '#/projects/Created/features/my-new-feature'`);
   await untilConfig(c => c.views?.Created?.feature === 'my-new-feature' && c.views.Created.phases === undefined);
+});
+
+test('Remove deletes the worktree and branch with their changes, merges nothing and opens the backlog', async () => {
+  feature('Created', 'doomed', '# Doomed\n\nTo be removed');
+  git('-C', 'Created-doomed', 'add', '-A');
+  git('-C', 'Created-doomed', 'commit', '-q', '-m', 'Unmerged work');
+  write('Created-doomed/uncommitted.txt', 'lost');
+  const old = git('-C', 'Created', 'rev-parse', 'HEAD').trim();
+  await navigate('#/projects/Created/features/doomed');
+  await untilConfig(c => c.views?.Created?.feature === 'doomed');
+  await run(`document.getElementById('remove-feature').click()`);
+  await until(`return document.getElementById('create').open`);
+  assert.equal(await run(`return document.querySelector('#create p').textContent`),
+    'Delete the worktree and the branch doomed of Doomed? Uncommitted changes and commits not merged into main are lost.');
+  assert.equal(await run(`return document.querySelector('#create button[type=submit]').className`), 'primary danger');
+  await run(`document.querySelector('#create button[type=submit]').click()`);
+  // The project's backlog, which selects the next open feature.
+  await until(`return !document.getElementById('create').open && location.hash === '#/projects/Created/features/my-new-feature'`);
+  assert.ok(!existsSync(join(repos, 'Created-doomed')));
+  assert.equal(git('-C', 'Created', 'branch', '--list', 'doomed'), '');
+  assert.equal(git('-C', 'Created', 'rev-parse', 'HEAD').trim(), old);
+  assert.deepEqual(await sidebarFeatures(), ['My new Feature!']);
+  await sidebarTab('Archive');
+  await until(`return location.hash.startsWith('#/projects/Created/archive')`);
+  assert.deepEqual(await sidebarFeatures(), ['A older', 'First']);
+  await untilConfig(c => c.views?.Created?.feature === 'my-new-feature');
+});
+
+test('Remove whose branch delete fails leaves the feature and shows the error', async () => {
+  feature('Created', 'stuck', '# Stuck\n\nBranch is locked');
+  write('Created/.git/refs/heads/stuck.lock', '');
+  await navigate('#/projects/Created/features/stuck');
+  await until(`return document.getElementById('remove-feature') && location.hash.endsWith('/stuck')`);
+  await run(`document.getElementById('remove-feature').click()`);
+  await until(`return document.getElementById('create').open`);
+  await run(`document.querySelector('#create button[type=submit]').click()`);
+  await until(`return !document.getElementById('create').open && location.hash === '#/projects/Created/features/my-new-feature'`);
+  assert.match(await run(`return document.getElementById('error').textContent`), /^removed, but the branch was not deleted/);
+  assert.ok(!existsSync(join(repos, 'Created-stuck')));
+  rmSync(join(repos, 'Created/.git/refs/heads/stuck.lock'));
+  git('-C', 'Created', 'branch', '-D', 'stuck');
 });
 
 // Types into the focused element with real key events. Each item is a key string, or an array of keys held together.

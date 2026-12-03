@@ -125,7 +125,7 @@ async function load() {
     return;
   }
   // Forms: loaded once on entry and not rebuilt by change events or a lost connection, so typing is not lost.
-  const form = route.view === 'edit' || route.view === 'merge';
+  const form = route.view === 'edit' || route.view === 'merge' || route.view === 'remove';
   if (form && shownKey === `${location.hash}\n`) return;
   if (!api.isConnected()) {
     // Another screen's content stays up only for its own hash.
@@ -300,7 +300,8 @@ function actions(project, feature, command) {
       command && h('a', { class: 'button primary', id: 'terminal', href: `${hash}/terminal` }, 'Terminal'),
       h('a', { class: 'button', id: 'edit', href: `${hash}/edit` }, 'Edit description'),
       blocker ? h('button', { type: 'button', id: 'merge', disabled: true, 'aria-describedby': 'merge-blocker' }, 'Merge')
-        : h('a', { class: 'button', id: 'merge', href: `${hash}/merge` }, 'Merge')),
+        : h('a', { class: 'button', id: 'merge', href: `${hash}/merge` }, 'Merge'),
+      h('a', { class: 'button', id: 'remove', href: `${hash}/remove` }, 'Remove')),
     blocker && h('small', { id: 'merge-blocker' }, blocker));
 }
 
@@ -326,6 +327,52 @@ async function formScreen({ project, feature }, title, fill) {
   }
   if (stale()) return;
   render([top(back, found.title, title), ...fill(found)]);
+}
+
+// Merge or Remove: a confirmation that ends the open feature, then goes to done(project, feature).
+function endForm(route, { verb, question, blocker: blockerOf = () => null, call, partial, done, where }) {
+  return formScreen(route, verb, feature => {
+    const { project } = route;
+    const blocker = blockerOf(feature);
+    const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+    const submit = h('button', { type: 'submit', class: 'primary danger' }, verb);
+    const next = done(project, feature.name);
+
+    async function end(e) {
+      e.preventDefault();
+      error.hidden = true;
+      submit.disabled = true;
+      try {
+        await call(project, feature.name);
+        // Replaced, so Back does not return to the form of a feature that is gone.
+        if (form.isConnected) location.replace(next);
+      } catch (err) {
+        let text = message(err);
+        // Only the cleanup failed: the feature is no longer open.
+        if (text.startsWith(partial)) {
+          if (form.isConnected) location.replace(next);
+          return showError(text);
+        }
+        // The reply was lost, not the command refused.
+        if (!api.isConnected()) text += `. The ${verb.toLowerCase()} may have finished: check ${where}.`;
+        if (!form.isConnected) return showError(text);
+        // Git's stderr, for example uncommitted changes or a conflict.
+        error.textContent = text;
+        error.hidden = false;
+      } finally {
+        submit.disabled = false;
+      }
+    }
+
+    const form = h('form', { class: 'form', onsubmit: end },
+      h('p', {}, question(feature)),
+      h('code', { class: 'path' }, feature.name),
+      blocker ? h('p', { class: 'form-error' }, blocker) : error,
+      h('div', { class: 'buttons' },
+        h('a', { class: 'button', href: featureHash(project, feature.name) }, 'Cancel'),
+        !blocker && submit));
+    return [form];
+  });
 }
 
 const FORMS = {
@@ -369,47 +416,24 @@ const FORMS = {
     return [form];
   }),
 
-  merge: route => formScreen(route, 'Merge', feature => {
-    const { project } = route;
-    const blocker = mergeBlocker(feature);
-    const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
-    const submit = h('button', { type: 'submit', class: 'primary danger' }, 'Merge');
-    const archive = featureHash(project, feature.name, true);
+  merge: route => endForm(route, {
+    verb: 'Merge',
+    question: f => `Squash merge ${f.title} into main as one commit and remove its worktree and branch?`,
+    blocker: mergeBlocker,
+    call: api.mergeFeature,
+    partial: 'merged, but',
+    // The merged feature is in the archive.
+    done: (project, feature) => featureHash(project, feature, true),
+    where: 'the archive',
+  }),
 
-    async function merge(e) {
-      e.preventDefault();
-      error.hidden = true;
-      submit.disabled = true;
-      try {
-        await api.mergeFeature(project, feature.name);
-        // Replaced, so Back does not return to the merge of an archived feature.
-        if (form.isConnected) location.replace(archive);
-      } catch (err) {
-        let text = message(err);
-        // The merge is in, only the cleanup failed: the feature is in the archive now.
-        if (text.startsWith('merged, but')) {
-          if (form.isConnected) location.replace(archive);
-          return showError(text);
-        }
-        // The reply was lost, not the merge refused.
-        if (!api.isConnected()) text += '. The merge may have finished: check the archive.';
-        if (!form.isConnected) return showError(text);
-        // Git's stderr, for example uncommitted changes or a conflict.
-        error.textContent = text;
-        error.hidden = false;
-      } finally {
-        submit.disabled = false;
-      }
-    }
-
-    const form = h('form', { class: 'form', onsubmit: merge },
-      h('p', {}, `Squash merge ${feature.title} into main as one commit and remove its worktree?`),
-      h('code', { class: 'path' }, feature.name),
-      blocker ? h('p', { class: 'form-error' }, blocker) : error,
-      h('div', { class: 'buttons' },
-        h('a', { class: 'button', href: featureHash(project, feature.name) }, 'Cancel'),
-        !blocker && submit));
-    return [form];
+  remove: route => endForm(route, {
+    verb: 'Remove',
+    question: f => `Delete the worktree and the branch ${f.name} of ${f.title}? Uncommitted changes and commits not merged into main are lost.`,
+    call: api.removeFeature,
+    partial: 'removed, but',
+    done: project => projectHash(project),
+    where: 'the backlog',
   }),
 };
 

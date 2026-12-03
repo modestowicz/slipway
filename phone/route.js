@@ -1,10 +1,10 @@
 // Pure helpers, without the DOM or the WASM, so `node --test` covers them (tests/phone/route.test.js).
 
 // The screen for a hash, like the desktop's: `#/projects/<p>` (backlog), `/archive`, `/new`, `/features/<f>` and
-// `/archive/<f>`, each with `/phases/<file>` (encoded) or, for an open feature, `/terminal`, `/edit` or `/merge`.
+// `/archive/<f>`, each with `/phases/<file>` (encoded) or, for an open feature, `/terminal`, `/edit`, `/merge` or `/remove`.
 // Anything else lists projects.
 export function parseRoute(hash) {
-  const m = /^#\/projects\/([^/]+)(?:\/(new)|\/(archive|features)(?:\/([^/]+)(?:\/(terminal|edit|merge)|\/phases\/([^/]+))?)?)?$/.exec(hash);
+  const m = /^#\/projects\/([^/]+)(?:\/(new)|\/(archive|features)(?:\/([^/]+)(?:\/(terminal|edit|merge|remove)|\/phases\/([^/]+))?)?)?$/.exec(hash);
   if (!m) return { view: 'projects' };
   const [, project, isNew, kind, feature, action, phase] = m;
   const archived = kind === 'archive';

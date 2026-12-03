@@ -25,6 +25,7 @@ export const unpairDevice = id => invoke('unpair_device', { id });
 // Calls back with {id, name} when a phone pairs.
 export const onPhonePaired = callback => window.__TAURI__.event.listen('phone_paired', e => callback(e.payload));
 export const mergeFeature = (project, feature) => invoke('merge_feature', { project, feature });
+export const removeFeature = (project, feature) => invoke('remove_feature', { project, feature });
 
 export const setTerminalCommand = (project, command) => invoke('set_terminal_command', { project, command });
 // The view the app reopens: the last project, a project's last feature, and a feature's open phase (null when closed).

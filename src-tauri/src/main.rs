@@ -409,7 +409,19 @@ fn merge_feature(app: AppHandle, project: String, feature: String) -> Result<(),
     // The terminal's process has the worktree as its working folder.
     // A process still exiting may write to the worktree or hold it open, which fails the remove.
     terminal::stop(&app, project.clone(), feature.clone());
-    slipway_core::remove_feature(&repos, &project, &feature)
+    slipway_core::remove_feature(&repos, &project, &feature, false).map_err(|e| format!("merged, but {e}"))
+}
+
+/// Discards an open feature: its worktree, with uncommitted changes, and its branch. Nothing is merged.
+#[tauri::command(async)]
+fn remove_feature(app: AppHandle, project: String, feature: String) -> Result<(), String> {
+    let repos = repo_dir(&app)?;
+    find_feature(&app, &project, &feature)?;
+    terminal::stop(&app, project.clone(), feature.clone());
+    slipway_core::remove_feature(&repos, &project, &feature, true).map_err(|e| {
+        // A failed worktree remove keeps the feature; a failed branch delete left it gone.
+        if e.starts_with("the branch was not deleted") { format!("removed, but {e}") } else { e }
+    })
 }
 
 fn main() {
@@ -452,6 +464,7 @@ fn main() {
             get_instructions,
             set_instructions,
             merge_feature,
+            remove_feature,
             phone::phone_pair,
             phone::list_devices,
             phone::unpair_device

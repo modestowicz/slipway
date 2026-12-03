@@ -122,13 +122,66 @@ fn merges_and_removes_a_feature() {
     assert_eq!(git_out(&main, &["log", "-1", "--format=%P"]), old);
     assert_eq!(std::fs::read_to_string(main.join("code.txt")).unwrap(), "code");
     assert!(merge_feature(r.path(), "Example", "f").unwrap_err().contains("already merged"));
-    remove_feature(r.path(), "Example", "f").unwrap();
+    remove_feature(r.path(), "Example", "f", false).unwrap();
     assert!(!wt.exists());
+    assert!(!branch_exists(&main, "f"));
     let p = scan_project(r.path(), "Example").unwrap().unwrap();
     assert!(p.features.is_empty());
     assert_eq!(p.archive.len(), 1);
     assert_eq!(p.archive[0].name, "f");
     assert_eq!(p.archive[0].phases.len(), 1);
+}
+
+fn branch_exists(root: &std::path::Path, name: &str) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["rev-parse", "--verify", "-q", &format!("refs/heads/{name}")])
+        .output()
+        .unwrap()
+        .status
+        .success()
+}
+
+#[test]
+fn removes_an_unmerged_feature_with_changes() {
+    git_env();
+    let r = Repos::new();
+    let wt = done_feature(&r);
+    let main = r.path().join("Example");
+    let old = git_out(&main, &["rev-parse", "HEAD"]);
+    r.write("Example-f/backlog/f/10-a.md", "changed");
+    r.write("Example-f/untracked.txt", "new");
+    remove_feature(r.path(), "Example", "f", true).unwrap();
+    assert!(!wt.exists());
+    assert!(!branch_exists(&main, "f"));
+    assert_eq!(git_out(&main, &["rev-parse", "HEAD"]), old);
+    let p = scan_project(r.path(), "Example").unwrap().unwrap();
+    assert!(p.features.is_empty());
+    assert!(p.archive.is_empty());
+}
+
+#[test]
+fn keeps_a_dirty_feature_without_force() {
+    git_env();
+    let r = Repos::new();
+    let wt = done_feature(&r);
+    r.write("Example-f/untracked.txt", "new");
+    let e = remove_feature(r.path(), "Example", "f", false).unwrap_err();
+    assert!(e.starts_with("the worktree was not removed"), "{e}");
+    assert!(wt.join("untracked.txt").exists());
+    assert!(branch_exists(&r.path().join("Example"), "f"));
+}
+
+#[test]
+fn reports_a_branch_that_was_not_deleted() {
+    git_env();
+    let r = Repos::new();
+    let wt = done_feature(&r);
+    r.write("Example/.git/refs/heads/f.lock", "");
+    let e = remove_feature(r.path(), "Example", "f", true).unwrap_err();
+    assert!(e.starts_with("the branch was not deleted"), "{e}");
+    assert!(!wt.exists());
 }
 
 #[test]

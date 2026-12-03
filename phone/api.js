@@ -93,6 +93,7 @@ export const getFeature = (project, feature) => call('get_feature', { project, f
 export const getArchive = project => call('get_archive', { project });
 export const setFeatureDescription = (project, feature, description) => call('set_feature_description', { project, feature, description });
 export const mergeFeature = (project, feature) => call('merge_feature', { project, feature });
+export const removeFeature = (project, feature) => call('remove_feature', { project, feature });
 
 // Starts the feature's process unless it runs, then streams its output to onData as Uint8Array chunks.
 // Resolves to a terminal with write(bytes), resize(cols, rows), close() (detaches; the process keeps running)

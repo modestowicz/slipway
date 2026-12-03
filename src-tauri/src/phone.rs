@@ -17,8 +17,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::broadcast;
 
 use crate::{
-    create_feature, get_archive, get_feature, list_features, list_projects, merge_feature, read_config, set_feature_description,
-    terminal, update_config,
+    create_feature, get_archive, get_feature, list_features, list_projects, merge_feature, read_config, remove_feature,
+    set_feature_description, terminal, update_config,
 };
 
 /// Where the phone app is served; the QR code opens it with the pairing ticket.
@@ -212,9 +212,13 @@ impl Handler for PhoneHandler {
                 set_feature_description(app, arg("project")?, arg("feature")?, arg("description")?)?;
                 Value::Null
             }
-            // Stops the feature's terminal: a phone attached to it sees the exit.
+            // Both stop the feature's terminal: a phone attached to it sees the exit.
             "merge_feature" => {
                 merge_feature(app, arg("project")?, arg("feature")?)?;
+                Value::Null
+            }
+            "remove_feature" => {
+                remove_feature(app, arg("project")?, arg("feature")?)?;
                 Value::Null
             }
             _ => return Err(format!("not allowed from a phone: {cmd}")),

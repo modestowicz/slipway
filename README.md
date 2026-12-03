@@ -23,7 +23,7 @@ A typical flow:
 1. Create a feature in Slipway: give it a name and a description. Slipway creates the worktree and branch, writes the description to `backlog/<feature>/meta.md`, and adds instructions for the agent to the worktree's `CLAUDE.md`.
 2. Open the feature's terminal and ask the agent to plan the feature. It writes the plan as phase files, and asks you the questions it needs answered.
 3. Ask the agent to implement the plan. It works phase by phase: each phase moves across the board as the agent updates its status.
-4. When every phase is **Done**, click **Merge**. Slipway squashes the feature into one commit on `main` and removes its worktree. The feature moves to the **Archive**.
+4. When every phase is **Done**, click **Merge**. Slipway squashes the feature into one commit on `main` and removes its worktree and branch. The feature moves to the **Archive**.
 
 ## Install
 
@@ -79,7 +79,7 @@ The sidebar has two tabs:
 The selected feature shows its description and a board of its phases.
 
 - The description shows its first 4 lines. Click **Show more** or **Show less** to expand or collapse it. An open feature keeps this choice across restarts.
-- Click **Edit description** to rewrite the feature's description.
+- Click **Edit description** to rewrite the feature's description, **Merge** to merge a finished feature into `main`, and **Remove** to discard a feature.
 - Cards show the phase name and the first 3 lines of its description. Cards are read-only: the agent edits the phase files.
 - Click a card to open the phase details: name, status, file, last change, error and the whole description. Click the chevron at the top left to close them.
 - Descriptions render as markdown. Single newlines are kept as line breaks. Raw HTML and images show as text, and links do not open (hover to see the URL).
@@ -110,18 +110,18 @@ Each project can have a terminal command, set in **Preferences** > **General** (
 
 ### Phone
 
-**Phone** in the sidebar pairs a phone, so it can list projects and features, create features, edit their descriptions, merge them and use feature terminals. Slipway runs an [iroh](https://iroh.computer) endpoint; the phone app dials it end-to-end encrypted, through a relay (n0's public relays by default).
+**Phone** in the sidebar pairs a phone, so it can list projects and features, create features, edit their descriptions, merge or remove them and use feature terminals. Slipway runs an [iroh](https://iroh.computer) endpoint; the phone app dials it end-to-end encrypted, through a relay (n0's public relays by default).
 
 - The dialog shows a QR code and its URL, `<phone app URL>#pair=<ticket>`. The ticket holds the desktop's endpoint ID, its relay URL and a one-time secret, valid for 10 minutes; the QR code is replaced when it expires while the dialog is open. Each open makes a new pairing and invalidates the previous one. Scan it with the phone camera, install the app, then scan again from the app.
 - **Paired phones** lists each phone's name and pairing date. **Unpair** (after a confirmation) removes it and closes its connections.
-- A phone can list projects, features and the archive, create features, edit a feature's description, merge a feature (with the desktop's rules: all phases **Done**, no errors), and open feature terminals. A phone terminal is one more viewer of the feature's process: it can start the project's terminal command and type into it, so a paired phone can run anything the terminal can.
+- A phone can list projects, features and the archive, create features, edit a feature's description, merge a feature (with the desktop's rules: all phases **Done**, no errors), remove a feature, and open feature terminals. A phone terminal is one more viewer of the feature's process: it can start the project's terminal command and type into it, so a paired phone can run anything the terminal can.
 - On the phone, a feature's description also shows its first 4 lines with **Show more** / **Show less**. The phone keeps the choice until the app reloads; it does not use or change the desktop's saved state.
 - At cold start the phone app shows a splash until its first connection attempt ends; with nothing paired it goes straight to install or pairing.
 - The endpoint starts with Slipway when a phone is paired, else on the first **Phone** open. A failed start shows in the dialog and is retried on the next open.
 - The endpoint's key is in `phone.key` in the app config folder; the phones know the desktop by it. A broken key file is an error in the dialog, not replaced, since a new key unpairs every phone: delete it by hand to start over.
 - `relay_url` in the config sets your own `iroh-relay` instead of n0's. Finding the desktop's relay still goes through n0's address lookup (`dns.iroh.link`).
 
-**Security**: anyone who sees the QR code within its 10 minutes can pair, and a paired phone can run commands in feature terminals and squash merge features into `main`. Unpair phones you no longer use. The relay sees only encrypted traffic.
+**Security**: anyone who sees the QR code within its 10 minutes can pair, and a paired phone can run commands in feature terminals, squash merge features into `main`, and remove features with their unmerged work. Unpair phones you no longer use. The relay sees only encrypted traffic.
 
 ### Merging a feature
 
@@ -130,11 +130,23 @@ Each project can have a terminal command, set in **Preferences** > **General** (
 1. Squash-merges the feature branch into `main` as one commit, named after the feature.
 2. Stops the feature's terminal process.
 3. Removes the feature's worktree (without `--force`).
-4. Opens the Archive.
+4. Deletes the feature branch with `git branch -D <feature>` (`-D`: git does not see a squash-merged branch as merged).
+5. Opens the Archive.
 
 Slipway refuses to merge unless the main worktree is on `main`, with no uncommitted changes to tracked files and no merge in progress, and the feature worktree is on its branch, with no uncommitted or untracked changes. If the merge or commit fails, Slipway runs `git reset --merge` and shows git's error.
 
-The feature branch is kept. Git does not see it as merged, so delete it by hand with `git branch -D <feature>`.
+If the worktree remove or the branch delete fails, the feature is merged and in the Archive: Slipway opens the Archive, shows the error starting with `merged, but`, and you finish the cleanup by hand.
+
+### Removing a feature
+
+**Remove** discards an open feature without merging it. It is always enabled for an open feature, also one with errors or no phases; a merged feature has no Remove. After you confirm, Slipway:
+
+1. Stops the feature's terminal process.
+2. Removes the feature's worktree with `git worktree remove --force`: uncommitted and untracked changes are lost.
+3. Deletes the feature branch with `git branch -D <feature>`: commits not merged into `main` are lost.
+4. Opens the project's backlog.
+
+Nothing is merged into `main`, and the feature does not go to the Archive: its `backlog/<feature>/` was only on its branch. If the worktree remove fails, the feature stays open (its terminal is stopped, and some files may be deleted) and Slipway shows git's error. If only the branch delete fails, the feature is gone and the error starts with `removed, but`.
 
 ### Agent instructions
 
@@ -215,8 +227,9 @@ Slipway only writes to git in these cases:
 - **New project**: `git init -b main <repos>/<Project>`, writes `backlog/meta.md`, and makes an empty first commit. If a step fails, the new folder is removed.
 - **New feature**: `git worktree add -b <feature> <repos>/<Project>-<feature> main`, then writes `backlog/<feature>/meta.md` and the instructions in `CLAUDE.md`.
 - **Merge**: see [Merging a feature](#merging-a-feature).
+- **Remove**: see [Removing a feature](#removing-a-feature).
 
-Slipway never deletes projects or branches. The only folder it removes is a merged feature's worktree.
+Slipway never deletes projects. It deletes only a merged or removed feature's worktree and branch.
 
 ## Known limits
 

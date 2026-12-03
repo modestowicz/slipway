@@ -22,6 +22,7 @@ const ICONS = {
   terminal: '<path d="M3 5l3 3-3 3M8 11h5"/>',
   edit: '<path d="M10.5 2.5l3 3L6 13H3v-3z"/>',
   plus: '<path d="M8 3v10M3 8h10"/>',
+  remove: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5"/>',
   merge: '<circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="6.5" r="1.5"/><path d="M4 5v6M12 8c0 2.5-3 3-6.5 3.5"/>',
 };
 
@@ -496,32 +497,43 @@ async function openPhone() {
   pair();
 }
 
-function openMerge() {
+// The Merge and Remove dialogs: both end the open feature and its terminal.
+// `partial` starts the error of a step that failed after the feature was already gone.
+function openEndFeature({ verb, text, danger, call, partial, done }) {
   const { project, feature } = state;
   const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
-  const submit = h('button', { type: 'submit', class: 'primary' }, 'Merge');
+  const submit = h('button', { type: 'submit', class: danger ? 'primary danger' : 'primary' }, verb);
   const dialog = $('create');
 
-  async function merge(e) {
+  async function end(e) {
     e.preventDefault();
     error.hidden = true;
     submit.disabled = true;
     // Escape closes the dialog but keeps the form in it.
     const shown = () => form.isConnected && dialog.open;
-    // The backend killed the feature's terminal process once the merge was in. Not disposed: its last output may still come.
+    // The backend killed the feature's terminal process. Not disposed: its last output may still come.
     const forgetTerminal = () => {
       const key = featureKey(project.name, feature.name);
       terminals.delete(key);
       terminalShown.delete(key);
     };
     try {
-      await api.mergeFeature(project.name, feature.name);
+      await call(project.name, feature.name);
       forgetTerminal();
       if (!shown()) return load();
       dialog.close();
-      go(archiveHash(project.name, feature.name));
+      go(done(project.name, feature.name));
     } catch (err) {
-      if (message(err).startsWith('merged, but')) forgetTerminal();
+      if (message(err).startsWith(partial)) {
+        // The feature is gone: leave it, so the dialog cannot be submitted again.
+        forgetTerminal();
+        if (!shown()) load();
+        else {
+          dialog.close();
+          go(done(project.name, feature.name));
+        }
+        return showError(message(err));
+      }
       if (!shown()) return showError(message(err));
       // Git's stderr, for example uncommitted changes or a conflict.
       error.textContent = message(err);
@@ -531,9 +543,9 @@ function openMerge() {
     }
   }
 
-  const form = h('form', { class: 'create merge', onsubmit: merge },
-    h('h2', {}, `Merge ${feature.title}`),
-    h('p', {}, `Squash merge ${feature.title} into main as one commit and remove its worktree?`),
+  const form = h('form', { class: 'create merge', onsubmit: end },
+    h('h2', {}, `${verb} ${feature.title}`),
+    h('p', {}, text(feature)),
     h('code', { class: 'path' }, feature.path),
     error,
     h('div', { class: 'actions' },
@@ -541,6 +553,28 @@ function openMerge() {
       submit));
   dialog.replaceChildren(form);
   dialog.showModal();
+}
+
+function openMerge() {
+  openEndFeature({
+    verb: 'Merge',
+    text: f => `Squash merge ${f.title} into main as one commit and remove its worktree and branch?`,
+    call: api.mergeFeature,
+    partial: 'merged, but',
+    done: archiveHash,
+  });
+}
+
+// The Backlog tab selects the next open feature.
+function openRemove() {
+  openEndFeature({
+    verb: 'Remove',
+    text: f => `Delete the worktree and the branch ${f.name} of ${f.title}? Uncommitted changes and commits not merged into main are lost.`,
+    danger: true,
+    call: api.removeFeature,
+    partial: 'removed, but',
+    done: projectHash,
+  });
 }
 
 // --- Render ---
@@ -642,7 +676,8 @@ function renderBoard() {
     !terminal && feature.description && renderDescription(project.name, feature.name, feature.description),
     !terminal && !archived && h('div', { class: 'feature-actions' },
       h('button', { type: 'button', id: 'edit-description', onclick: openEditDescription }, icon(ICONS.edit), 'Edit description'),
-      h('button', { type: 'button', id: 'merge-feature', onclick: openMerge, disabled: !!mergeBlocker(feature), title: mergeBlocker(feature) ?? '' }, icon(ICONS.merge), 'Merge')));
+      h('button', { type: 'button', id: 'merge-feature', onclick: openMerge, disabled: !!mergeBlocker(feature), title: mergeBlocker(feature) ?? '' }, icon(ICONS.merge), 'Merge'),
+      h('button', { type: 'button', id: 'remove-feature', onclick: openRemove }, icon(ICONS.remove), 'Remove')));
   if (terminal && !project.terminal_command) {
     return [head, h('div', { class: 'empty' },
       h('p', {}, 'No terminal command for ', h('code', {}, project.name), '.'),
