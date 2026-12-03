@@ -10,7 +10,7 @@ Build the desktop app for every platform on a version tag and publish it as a Gi
 
   | Runner | Command | Assets (renamed to) |
   |---|---|---|
-  | `macos-14` | `rustup target add aarch64-apple-darwin x86_64-apple-darwin`, `npx tauri build --target universal-apple-darwin --bundles dmg` | `Slipway-macos-universal.dmg` |
+  | `macos-15` | `rustup target add aarch64-apple-darwin x86_64-apple-darwin`, `npx tauri build --target universal-apple-darwin --bundles dmg` | `Slipway-macos-universal.dmg` |
   | `windows-2022` | `npx tauri build --bundles nsis` | `Slipway-windows-x64-setup.exe` |
   | `ubuntu-22.04` | apt: `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf`, `npx tauri build --bundles appimage,deb` | `Slipway-linux-x86_64.AppImage`, `Slipway-linux-amd64.deb` |
   | `ubuntu-22.04-arm` | as above | `Slipway-linux-aarch64.AppImage`, `Slipway-linux-arm64.deb` |
@@ -48,3 +48,5 @@ Build the desktop app for every platform on a version tag and publish it as a Gi
 ## Blocked
 
 The macOS and Windows jobs run only on GitHub. The user pushes this branch and a test tag `v0.1.0` from the Mac, then records the run here.
+
+First run (tag `v0.1.0`): Windows and both Linux jobs passed. macOS failed with "The configuration 'macos-14-arm64-us-default' is not supported": GitHub retired the `macos-14` image on 2026-11-02. Switched to `macos-15`.
