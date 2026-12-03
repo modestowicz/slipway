@@ -1,3 +1,6 @@
+---
+status: blocked
+---
 # Release workflow
 
 Build the desktop app for every platform on a version tag and publish it as a GitHub Release with fixed asset names.
@@ -19,3 +22,29 @@ Build the desktop app for every platform on a version tag and publish it as a Gi
 - Release notes: `--generate-notes`, plus one appended paragraph on opening the unsigned app (same text as the page).
 - CONTRIBUTING **Release** section: bump `version` in `src-tauri/tauri.conf.json` (and the crates' `Cargo.toml` to match), commit on `main`, then on the Mac `git tag vX.Y.Z && git push origin vX.Y.Z`. The asset names, and that the page links to them.
 - Check here: the YAML parses (`python3 -c 'import yaml…'` or `npx yaml`); `npx tauri build --bundles appimage,deb` on this arm64 container builds both bundles and the rename glob finds them. The macOS and Windows jobs can only run on GitHub: the user pushes a test tag (`v0.1.0`) from the Mac and the phase result records the run.
+
+## Result
+
+- `.github/workflows/release.yml`: a `check` job (tag is `v` plus the `tauri.conf.json` version) runs first, so a wrong tag fails before the builds. Then come the four-runner `build` matrix and the `release` job. `release` creates the release, or uploads with `--clobber` when it already exists. That covers a `workflow_dispatch` rebuild and a rerun after a partial upload. Each build installs Rust stable, as `phone.yml` does.
+- Linux apt list from the Tauri v2 prerequisites page (`libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev`). `patchelf` is not needed: the local AppImage build ran without it.
+- `.github/release-notes.md`: how to open the unsigned apps. `gh` puts `--notes-file` text before the generated notes, not after them.
+- `src-tauri/tauri.conf.json`: the `.deb` depends on `git`.
+- CONTRIBUTING **Release** section: version bump (`tauri.conf.json`, `package.json`, the `Cargo.toml` files, lock files), tag push from the Mac, asset names.
+- Checked here: the YAML parses. The action SHAs match `git ls-remote`. `npx tauri build --bundles appimage,deb` on arm64 built `Slipway_0.1.0_aarch64.AppImage` and `Slipway_0.1.0_arm64.deb` (Depends: `git, libwebkit2gtk-4.1-0, libgtk-3-0`). The rename step found and renamed both.
+
+## Review
+
+| Reported | Fixed |
+|---|---|
+| `--generate-notes` puts the `--notes-file` text first, not appended as the plan says | No: that order reads better; recorded in Result |
+| `patchelf` missing from the apt list | No: the local AppImage build works without it |
+| Tag check runs only after all four builds | Yes: separate `check` job, `build` needs it |
+| Rerunning `release` after a partial upload fails on `gh release create` | Yes: `gh release view` picks upload or create |
+| Rust toolchain is the runner image default | Yes: `rustup toolchain install stable` step. Node stays the image default: `npm ci` only warns about `engines` |
+| CONTRIBUTING bump list misses `package.json` and lock files | Yes |
+| `.deb` does not depend on `git` | Yes: `bundle.linux.deb.depends` |
+| Pre-release tags would become "latest" | No: no pre-release tags planned |
+
+## Blocked
+
+The macOS and Windows jobs run only on GitHub. The user pushes this branch and a test tag `v0.1.0` from the Mac, then records the run here.

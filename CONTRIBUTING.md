@@ -57,6 +57,20 @@ The phone app is served from GitHub Pages at <https://modestowicz.github.io/slip
 
 The phone endpoint uses n0's relays and address lookup (`presets::N0`). A browser cannot send UDP, so it only reaches the desktop through a relay: the test server (`cargo run -p slipway-link --example test-server`) runs a local HTTP relay and prints its pairing ticket. Both ends bind with `slipway_link::n0_relays()`, n0's relays without the trailing dot iroh gives their hosts (`euc1-1.relay.n0.iroh.link.`): WebKit rejects the relay's certificate for the dotted name. The phone also strips the dot from the address it dials (`dotless_addr`), so tickets and stored addresses from older desktops work when they carry the relay URL; a relay found through address lookup keeps the dot until the desktop is updated. A configured `relay_url` is made dotless too. The phone's service worker leaves other origins alone, so the relay's `/ping` goes to the network.
 
+## Release
+
+1. Bump `version` in `src-tauri/tauri.conf.json`, and in `package.json`, `src-tauri/Cargo.toml`, `crates/*/Cargo.toml` and `phone/wasm/Cargo.toml` to match. Run `npm install` and `cargo check` to update `package-lock.json` and `Cargo.lock`. Commit on `main`.
+2. On the Mac: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+`.github/workflows/release.yml` builds the app on every platform and publishes a GitHub Release with `--generate-notes` plus `.github/release-notes.md` (how to open the unsigned apps). It fails when the tag is not `v` plus the `tauri.conf.json` version. To rebuild a release's assets, run the workflow by hand with its tag: it replaces the assets on the existing release (or creates it, so a rerun after a failed upload works). The assets have fixed names, and the product page links to them as `https://github.com/modestowicz/slipway/releases/latest/download/<name>`:
+
+- `Slipway-macos-universal.dmg`
+- `Slipway-windows-x64-setup.exe`
+- `Slipway-linux-x86_64.AppImage`, `Slipway-linux-amd64.deb`
+- `Slipway-linux-aarch64.AppImage`, `Slipway-linux-arm64.deb`
+
+Linux builds run on Ubuntu 22.04: an AppImage runs only on a glibc as new as the build's or newer.
+
 ## Project layout
 
 ```
