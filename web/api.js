@@ -24,6 +24,9 @@ export const listDevices = () => invoke('list_devices');
 export const unpairDevice = id => invoke('unpair_device', { id });
 // Calls back with {id, name} when a phone pairs.
 export const onPhonePaired = callback => window.__TAURI__.event.listen('phone_paired', e => callback(e.payload));
+// Keeps the system from idle sleep while the app runs; getKeepAwake resolves to whether it does.
+export const getKeepAwake = () => invoke('get_keep_awake');
+export const setKeepAwake = enabled => invoke('set_keep_awake', { enabled });
 export const mergeFeature = (project, feature) => invoke('merge_feature', { project, feature });
 export const removeFeature = (project, feature) => invoke('remove_feature', { project, feature });
 

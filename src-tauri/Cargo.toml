@@ -20,3 +20,4 @@ iroh = "1.5"
 tokio = { version = "1", features = ["sync", "time"] }
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 getrandom = "0.3"
+keepawake = "0.6"

@@ -52,7 +52,7 @@ Slipway runs `git` for all repository changes, so git must be installed. It look
 
 ### Window and sidebar
 
-The sidebar runs the full window height. Its top row and the main area's top row are the window's title bar: drag their empty space to move the window, and double-click it to maximize. The sidebar's top row holds the Slipway logo, the **Phone** button (phone icon, see [Phone](#phone)) and the **Preferences** button (sliders icon). On macOS, the native window buttons are at its left end and the logo is in a row below them. On Windows and Linux, the window buttons (minimize, maximize, close) are at the right end of the main area's top row, next to the feature title and the **Backlog** / **Terminal** switch.
+The sidebar runs the full window height. Its top row and the main area's top row are the window's title bar: drag their empty space to move the window, and double-click it to maximize. The sidebar's top row holds the Slipway logo, the **Keep awake** button (coffee cup icon, see [Keep awake](#keep-awake)), the **Phone** button (phone icon, see [Phone](#phone)) and the **Preferences** button (sliders icon). On macOS, the native window buttons are at its left end and the logo is in a row below them. On Windows and Linux, the window buttons (minimize, maximize, close) are at the right end of the main area's top row, next to the feature title and the **Backlog** / **Terminal** switch.
 
 Below the logo is the project picker with the **New project** button (`+`). The sidebar and the title bar stay in place while the board scrolls.
 
@@ -107,6 +107,15 @@ Each project can have a terminal command, set in **Preferences** > **General** (
 - Slipway keeps the last 256 KiB of output. After a window reload, **Terminal** reattaches to the running process and replays it, so the earlier screen shows again.
 - When the process exits, the terminal shows the exit code. Click **Terminal** to start a new process.
 - All processes are stopped when Slipway quits.
+
+### Keep awake
+
+**Keep awake** in the sidebar keeps the computer from idle sleep while Slipway runs, so agents keep working and paired phones stay connected while you are away. It is like `caffeinate -i` on macOS: it works whether or not a terminal runs, and its color and tooltip show whether it is on. The setting is saved and applies again at the next start.
+
+- The display can still turn off and the screen can still lock.
+- If `config.json` cannot be saved, turning it off shows the error and the computer stays awake until Slipway quits; the saved setting would turn it on again at the next start.
+- Closing a MacBook's lid still puts it to sleep, as does a laptop on battery when the OS forces it.
+- If the OS refuses a click, the switch stays off, the setting is not saved and the error shows in the error bar. If it refuses at start, the switch shows off without an error, and the setting is kept for the next start.
 
 ### Phone
 
@@ -218,7 +227,7 @@ Invalid files are never hidden: they show with an error icon next to the title (
 
 ## Configuration
 
-Slipway stores its settings in `config.json` in the app config folder (on Linux `~/.config/com.modestowicz.slipway/`): the repos folder, the terminal commands, your edited instructions, the last view and the paired phones. The terminal command is per machine, so it is not stored in the project. Slipway reads the file on every action, so a hand edit applies at once.
+Slipway stores its settings in `config.json` in the app config folder (on Linux `~/.config/com.modestowicz.slipway/`): the repos folder, the terminal commands, your edited instructions, the last view, the paired phones and **Keep awake** (`keep_awake`). The terminal command is per machine, so it is not stored in the project. Slipway reads the file on every action, so a hand edit applies at once, except `keep_awake`, which applies at the next start.
 
 ## What Slipway changes on disk
 
@@ -240,6 +249,7 @@ Slipway never deletes projects. It deletes only a merged or removed feature's wo
 - The replay after a window reload holds only the last 256 KiB of output, so terminal modes a program set before that (bracketed paste, mouse tracking, cursor keys) are lost until the program sets them again.
 - A background process that keeps the terminal open delays the exit message until it ends.
 - The phone always goes through a relay (a browser cannot dial IP addresses), so it needs internet on both ends, and finding the desktop depends on n0's address lookup even with `relay_url`. iOS suspends the phone app in the background, which drops the connection until it is in front again. Every call and keystroke goes through the relay, so the phone terminal lags by its round trip. Some iOS versions ask for camera permission at each launch of the installed phone app. The phone app's address is a placeholder until it is deployed.
+- **Keep awake** on Linux needs systemd-logind over the system D-Bus. Its request runs on the window's thread, so a slow bus can freeze the window until D-Bus times out, and delay the start while the setting is on. GNOME and KDE run their own automatic suspend, which may not honor logind's idle lock (unchecked).
 - There is no code signing, notarization or auto-update.
 
 ## Development

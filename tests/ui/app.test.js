@@ -631,6 +631,25 @@ test('Phone lists the paired phones, and Unpair removes one after confirmation',
   await run(`document.querySelector('#create button[type=submit]').click()`);
 });
 
+// The container has no system D-Bus, so the OS refuses there. A host that grants it runs the on path, which still needs a check on macOS, Windows and a Linux desktop that the system stays awake.
+test('Keep awake is before Phone in the sidebar\'s top row, and a refused request shows the error and stays off', async () => {
+  assert.deepEqual(await run(`return [...document.querySelector('.sidebar-top').querySelectorAll('button')].map(b => b.id)`), ['keep-awake', 'phone', 'preferences']);
+  const pressed = () => run(`return document.getElementById('keep-awake').getAttribute('aria-pressed')`);
+  assert.equal(await pressed(), 'false');
+  await run(`document.getElementById('keep-awake').click()`);
+  const outcome = await until(`const b = document.getElementById('keep-awake'), e = document.getElementById('error');
+    return !b.disabled && (b.getAttribute('aria-pressed') === 'true' ? 'on' : !e.hidden && e.textContent)`);
+  if (outcome === 'on') {
+    assert.equal(readConfig().keep_awake, true);
+    await run(`document.getElementById('keep-awake').click()`);
+    await until(`const b = document.getElementById('keep-awake'); return !b.disabled && b.getAttribute('aria-pressed') === 'false'`);
+  } else {
+    assert.match(outcome, /keeping the system awake failed/);
+    assert.equal(await pressed(), 'false');
+  }
+  assert.equal('keep_awake' in readConfig(), false);
+});
+
 test('Merge is disabled while a phase is not done', async () => {
   write('Created-first/backlog/first/10-a.md', phase('todo', 'A'));
   await until(`return document.querySelectorAll('.column.todo .card').length === 1`);

@@ -43,6 +43,9 @@ struct Config {
     /// An own `iroh-relay` instead of n0's.
     #[serde(skip_serializing_if = "Option::is_none")]
     relay_url: Option<String>,
+    /// Keeps the system from idle sleep while the app runs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    keep_awake: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -120,6 +123,51 @@ fn watch(app: &AppHandle, dir: &Path) {
         Ok(w) => *watching = Some((dir.to_path_buf(), w)),
         Err(e) => eprintln!("watching {}: {e}", dir.display()),
     }
+}
+
+/// The power assertion while Keep awake is on; dropping it releases it.
+#[derive(Default)]
+struct Awake(Mutex<Option<keepawake::KeepAwake>>);
+
+fn awake_on(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<Awake>();
+    let mut awake = state.0.lock().unwrap();
+    if awake.is_none() {
+        let held = keepawake::Builder::default()
+            .idle(true)
+            .reason("Slipway keeps agents running")
+            .app_name("Slipway")
+            .app_reverse_domain("com.modestowicz.slipway")
+            .create()
+            .map_err(|e| format!("keeping the system awake failed: {e}"))?;
+        *awake = Some(held);
+    }
+    Ok(())
+}
+
+// Sync commands run on the main thread: Windows ties `SetThreadExecutionState` to the thread that set it.
+#[tauri::command]
+fn get_keep_awake(app: AppHandle) -> bool {
+    app.state::<Awake>().0.lock().unwrap().is_some()
+}
+
+#[tauri::command]
+fn set_keep_awake(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let release = || app.state::<Awake>().0.lock().unwrap().take();
+    if !enabled {
+        // Saved first: a release that was not saved comes back on the next start.
+        update_config(&app, |c| c.keep_awake = false)?;
+        release();
+        return Ok(());
+    }
+    let was_on = get_keep_awake(app.clone());
+    awake_on(&app)?;
+    // An unsaved setting leaves the switch off, so the assertion goes too.
+    update_config(&app, |c| c.keep_awake = true).inspect_err(|_| {
+        if !was_on {
+            release();
+        }
+    })
 }
 
 fn instructions(app: &AppHandle) -> Result<String, String> {
@@ -431,7 +479,13 @@ fn main() {
         .manage(Watching::default())
         .manage(terminal::Terminals::default())
         .manage(phone::Phone::default())
+        .manage(Awake::default())
         .setup(|app| {
+            if read_config(app.handle()).is_ok_and(|c| c.keep_awake)
+                && let Err(e) = awake_on(app.handle())
+            {
+                eprintln!("keep awake: {e}");
+            }
             // Paired phones reach the desktop without opening the Phone dialog first.
             if read_config(app.handle()).is_ok_and(|c| !c.devices.is_empty()) {
                 let handle = app.handle().clone();
@@ -465,6 +519,8 @@ fn main() {
             set_instructions,
             merge_feature,
             remove_feature,
+            get_keep_awake,
+            set_keep_awake,
             phone::phone_pair,
             phone::list_devices,
             phone::unpair_device

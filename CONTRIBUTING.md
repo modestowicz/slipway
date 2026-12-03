@@ -115,10 +115,11 @@ Git runs as the `git` binary without a shell. The project's first commit is `git
 ```json
 {"repo_dir": "...", "terminal_commands": {"<Project>": "claude"}, "instructions": "...", "last_project": "<Project>",
  "views": {"<Project>": {"feature": "<feature>", "phases": {"<feature>": "10-schema.md"}, "expanded": ["<feature>"]}},
- "devices": [{"id": "<endpoint ID>", "name": "Pixel", "paired_at": 1764000000}], "relay_url": "https://relay.example.com/"}
+ "devices": [{"id": "<endpoint ID>", "name": "Pixel", "paired_at": 1764000000}], "relay_url": "https://relay.example.com/",
+ "keep_awake": true}
 ```
 
-The Archive tab saves only the project. A feature's saved feature, phase and expanded state are cleared once it is no longer open: merged, or its worktree removed. A merged feature keeps its expanded description only until the app restarts. Closing the phase panel forgets the phase. `paired_at` is in seconds since the epoch. The window state is in `.window-state.json` in the same folder. The phone endpoint's key is `phone.key` (32 bytes, mode `0600` on Unix) in the same folder.
+The Archive tab saves only the project. A feature's saved feature, phase and expanded state are cleared once it is no longer open: merged, or its worktree removed. A merged feature keeps its expanded description only until the app restarts. Closing the phase panel forgets the phase. `paired_at` is in seconds since the epoch. `keep_awake` is written only when true, and read only at start; the switch writes it. The window state is in `.window-state.json` in the same folder. The phone endpoint's key is `phone.key` (32 bytes, mode `0600` on Unix) in the same folder.
 
 ### URL routes
 
@@ -151,6 +152,8 @@ Callable from the devtools console with `window.__TAURI__.core.invoke(name, args
 | `set_instructions` | `text, apply` | saves the text for new features; with `apply`, replaces the block in every open feature of every project. `{updated, errors}`: the number of features updated and `"<project>/<feature>: <error>"` for each failure; error if the text is empty or contains a marker |
 | `merge_feature` | `project, feature` | squashes the open feature into one commit on `main` named after its title, kills its terminal, removes its worktree and deletes its branch; error with git's message, or `merged, but the worktree was not removed: ...` / `merged, but the branch was not deleted: ...`, after which the feature is in the Archive and the rest is cleaned up by hand |
 | `remove_feature` | `project, feature` | discards an open feature without merging: kills its terminal, removes its worktree with `--force`, then deletes its branch with `-D`; `feature not found` for a merged or unknown feature; git's error if the worktree remove fails (the feature stays open; its terminal is stopped and files may be partly deleted), or `removed, but the branch was not deleted: ...` (the feature is gone) |
+| `get_keep_awake` | | whether the app holds the keep-awake assertion (false when the OS refused it at start, even with `keep_awake` saved) |
+| `set_keep_awake` | `enabled` | takes or releases the assertion (`keepawake` crate: an IOKit assertion on macOS, `SetThreadExecutionState` on Windows, a logind idle inhibitor on Linux) and saves `keep_awake`; on, an OS refusal is `keeping the system awake failed: ...` and nothing changes. Both commands are sync, so they run on the main thread: Windows ties the state to the thread that set it |
 | `phone_pair` | | starts the phone endpoint if needed and opens a new pairing, replacing an open one: `{url, svg, ttl}`, the pairing URL, its QR code as SVG text and its validity in seconds |
 | `list_devices` | | paired phones `[{id, name, paired_at}]` |
 | `unpair_device` | `id` | removes the phone from the config and closes its connections |

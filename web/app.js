@@ -807,6 +807,25 @@ addEventListener('keydown', e => {
   openPreferences();
 }, true);
 $('phone').addEventListener('click', openPhone);
+function showKeepAwake(on) {
+  $('keep-awake').setAttribute('aria-pressed', on);
+  $('keep-awake').title = `Keep awake: ${on ? 'on' : 'off'}\nKeeps the computer from sleeping while Slipway runs`;
+}
+$('keep-awake').addEventListener('click', async () => {
+  const button = $('keep-awake');
+  const on = button.getAttribute('aria-pressed') !== 'true';
+  button.disabled = true;
+  try {
+    await api.setKeepAwake(on);
+    showKeepAwake(on);
+  } catch (err) {
+    showError(message(err));
+  } finally {
+    button.disabled = false;
+  }
+});
+showKeepAwake(false);
+api.getKeepAwake().then(showKeepAwake, err => showError(message(err)));
 api.onPhonePaired(() => phonePaired());
 $('window-minimize').addEventListener('click', api.minimizeWindow);
 $('window-maximize').addEventListener('click', api.toggleMaximizeWindow);
