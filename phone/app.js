@@ -291,14 +291,14 @@ function errorIcon(error) {
   return error && h('span', { class: 'error-icon', role: 'img', title: error, 'aria-label': `Error: ${error}` }, '!');
 }
 
-// The open feature's actions. A blocked Merge shows why below the row.
+// The open feature's actions: Terminal full width, then one row of the rest. A blocked Merge shows why below the row.
 function actions(project, feature, command) {
   const hash = featureHash(project, feature.name);
   const blocker = mergeBlocker(feature);
   return h('div', { class: 'actions' },
+    command && h('a', { class: 'button primary', id: 'terminal', href: `${hash}/terminal` }, 'Terminal'),
     h('div', { class: 'buttons' },
-      command && h('a', { class: 'button primary', id: 'terminal', href: `${hash}/terminal` }, 'Terminal'),
-      h('a', { class: 'button', id: 'edit', href: `${hash}/edit` }, 'Edit description'),
+      h('a', { class: 'button', id: 'edit', href: `${hash}/edit` }, 'Edit'),
       blocker ? h('button', { type: 'button', id: 'merge', disabled: true, 'aria-describedby': 'merge-blocker' }, 'Merge')
         : h('a', { class: 'button', id: 'merge', href: `${hash}/merge` }, 'Merge'),
       h('a', { class: 'button', id: 'remove', href: `${hash}/remove` }, 'Remove')),

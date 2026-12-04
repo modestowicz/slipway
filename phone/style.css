@@ -192,6 +192,9 @@ code.path { align-self: flex-start; padding: 3px 8px; border-radius: 6px; backgr
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .buttons > * { flex: 1 1 auto; }
 .actions { display: flex; flex-direction: column; gap: 6px; }
+/* Equal widths in one row, so the three fit at 320 px. */
+.actions .buttons { flex-wrap: nowrap; }
+.actions .buttons > * { flex: 1 1 0; min-width: 0; padding-inline: 8px; }
 /* Not --danger: white on the dark theme's lighter red is only 3:1. */
 .primary.danger { background: #d23f31; }
 .primary.danger:active { background: #d23f31; }
