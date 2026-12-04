@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use slipway_core::{
-    DEFAULT_INSTRUCTIONS, Feature, Project, Watcher, add_instructions, check_instructions, meta_text, replace_instructions, scan,
+    DEFAULT_INSTRUCTIONS, Feature, Project, Watcher, add_agents, add_instructions, check_instructions, meta_text, replace_instructions, scan,
     scan_project, valid_name, write_atomic,
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -386,8 +386,8 @@ fn set_feature_description(app: AppHandle, project: String, feature: String, des
     write_atomic(&path.join("backlog").join(&feature).join("meta.md"), meta_text(&f.title, &description).as_bytes())
         .map_err(|e| e.to_string())?;
     // The description is saved by now, so a failure here must not report the save as failed.
-    if let Err(e) = instructions(&app).and_then(|text| add_instructions(&path, &text)) {
-        eprintln!("adding instructions: {e}");
+    if let Err(e) = instructions(&app).and_then(|text| add_instructions(&path, &text)).and_then(|_| add_agents(&path)) {
+        eprintln!("adding instructions and agents: {e}");
     }
     Ok(())
 }
@@ -440,7 +440,7 @@ fn set_instructions(app: AppHandle, text: String, apply: bool) -> Result<Value, 
         let projects = repo_dir(&app).and_then(|dir| scan(&dir).map_err(|e| e.to_string()));
         for project in projects.map_err(|e| format!("Saved, but the features could not be listed: {e}"))? {
             for feature in project.features {
-                match replace_instructions(&feature.path, &text) {
+                match replace_instructions(&feature.path, &text).and_then(|_| add_agents(&feature.path)) {
                     Ok(()) => updated += 1,
                     Err(e) => errors.push(format!("{}/{}: {e}", project.name, feature.name)),
                 }

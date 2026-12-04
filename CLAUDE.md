@@ -30,14 +30,35 @@ The agent runs inside a Docker container (see the container instructions for the
 
 - Keep `meta.md` non-empty, with its heading, and keep each phase in this format: the Slipway app shows invalid files with an error.
 
+### Agents
+
+This session is the orchestrator: only it plans, edits the backlog, commits, talks to the user and runs subagents. Subagents cannot run subagents and never ask the user. The agents are in `.claude/agents/`:
+
+- `slipway-developer` implements one phase. Input: the phase file path, plus answers or context. Output: status, changed files, tests, notes.
+- `slipway-reviewer` reviews one diff. Input: the command that prints it and the phase file path. Output: a `Where | What | Why` table.
+- `slipway-copywriter` writes and translates user-facing text. Input: a brief. Output: the texts.
+- `slipway-designer` draws 3 SVG proposals. Input: the criteria and an output folder. Output: the file paths.
+- `slipway-security` checks the feature's diff for harm to the host machine. Input: the diff command. Output: a `Where | Risk | Why` table.
+
+A subagent reading this: skip this `## Backlog` section and follow your own instructions.
+
+Keep context small, yours and the subagents':
+
+- Give a subagent only its input: paths, not file contents or conversation history.
+- Resume a subagent (`SendMessage` with its ID) when its context helps the next step: the developer for answers and fixes in its phase, the reviewer to re-review fixes, the designer for the next round. Start a new developer and reviewer for each phase.
+- Answer subagent questions yourself from the plan and the code. Only a decision about the plan itself goes to the user: block the phase for it.
+- Use the caveman and ponytail skills when they are installed.
+
 ### Planning
 
 When asked to create a plan, write it in the backlog:
 
 - `meta.md`: keep the `# Name` heading and the feature description already in it unchanged, as reference. Add only the decisions made while planning and the questions the user must answer before implementation starts, if any.
-- Phase files: one per phase, with all of its implementation details.
+- Phase files: one per phase, each small enough for one developer run. A phase holds all the developer needs, so it does not explore: the goal, the files and functions to change, the steps and the tests to run.
+- A phase that needs new user-facing text gets a `## Copy` section with the brief; one that needs an icon or image gets a `## Design` section with the criteria and the target path.
+- The last phase is the security check, numbered above all others (for example `90-security.md`), with the description: Run `slipway-security` on `git diff main...HEAD`. Number phases added later below it.
 
-Commit `meta.md` and the phase files when the plan is written and all questions answered.
+For broad code searches while planning, use the built-in Explore agent. Ask the user only about the plan's decisions. Commit `meta.md` and the phase files when the plan is written and all questions answered.
 
 ### Implementing
 
@@ -45,19 +66,20 @@ When asked to start implementation, implement the phases that are not `done`, in
 
 Implement every phase with these steps, also one you are asked to implement directly:
 
-1. Set its status to `inprogress`. Note the current usage of the plan's 5-hour window: `rate_limits.five_hour.used_percentage` in `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-input.json`, if that file exists.
-2. Implement it. Keep checking the 5-hour window usage: if the phase has used more than 25% of the window, block it. A changed `rate_limits.five_hour.resets_at` means the window was reset: add the usage from the start to the last reading before the reset.
-3. Document the result in the phase file, under `## Result`.
-4. Have another agent review the changes, with the default review skill if there is one.
-5. Verify each reported item and fix the ones you agree with. Add a `## Review` table to the phase file, one row per item:
+1. Set its status to `inprogress`.
+2. `## Copy`: run `slipway-copywriter` with the brief, check the texts and add them to the section. `## Design`: run `slipway-designer` with the criteria and `backlog/<feature>/design/` as the folder. Look at the proposals (convert them to PNG to view them, if a converter such as `rsvg-convert` is installed). Pick one, or resume the designer with updated criteria, for at most 3 rounds. Copy the chosen file to the target path, delete `design/`, and note the choice in the section.
+3. Run `slipway-developer` with the phase file path. Answer its questions by resuming it.
+4. When it is done, stage all changes (`git add -A`) and run `slipway-reviewer` with `git diff --cached -- . ':!backlog'` and the phase file path.
+5. Verify each reported item against the code. Fix the ones you agree with: small fixes yourself, larger ones by resuming the developer. When the fixes are not trivial, run `git add -N .` and resume the reviewer with `git diff -- . ':!backlog'` (only the changes since the review).
+6. Document the result in the phase file under `## Result`, from the developer's report and your fixes. Add a `## Review` table, one row per item:
 
    | Reported | Fixed |
    |---|---|
    | What was reported | Yes, or No: why |
 
-6. Set its status to `done` and commit the phase's changes with it.
+7. Set its status to `done`, stage all changes (`git add -A`) and commit them.
 
-To block a phase (a problem you cannot fix, user input needed, or the usage limit): set its status to `blocked`, document the reason in the phase file under `## Blocked`, and stop implementation.
+In the security phase, steps 2 to 5 are: run `slipway-security` with `git diff main...HEAD`, verify each finding, and add each confirmed one to `meta.md` as a line starting with `WARNING:`. Document the findings and your verdicts under `## Result`. When all phases are `done` and the plan has no security phase, run this check before you finish.
 
-When all phases are `done`, check all changes in this worktree against `main` (`git diff main...HEAD`) for packages or code that could do harm when run on the host machine, outside a container: new dependencies, install or build scripts, network access, file access outside the project. Add each finding to `meta.md` as a line starting with `WARNING:`.
+To block a phase (a problem you cannot fix, or a decision only the user can make): set its status to `blocked`, document the reason in the phase file under `## Blocked`, and stop implementation.
 <!-- /slipway -->

@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{Status, add_instructions, meta_text, scan_project, valid_name, write_atomic};
+use crate::{Status, add_agents, add_instructions, meta_text, scan_project, valid_name, write_atomic};
 
 /// The `git` binary. An app started from Finder, the Dock or the Start menu does not get the shell's `PATH`,
 /// so the usual install folders are tried after it.
@@ -65,7 +65,7 @@ pub fn create_project(repos: &Path, name: &str, description: &str) -> Result<Pat
     Ok(root)
 }
 
-/// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md` with `title` and `description`, and the `instructions` in `CLAUDE.md`. Git refuses an existing branch.
+/// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md` with `title` and `description`, the `instructions` in `CLAUDE.md`, and the missing `AGENTS` in `.claude/agents/`. Git refuses an existing branch.
 pub fn create_feature(
     repos: &Path,
     project: &str,
@@ -97,6 +97,9 @@ pub fn create_feature(
     // The feature exists by now, so a failure here must not report it as not created. The next description save retries.
     if let Err(e) = add_instructions(&worktree, instructions) {
         eprintln!("adding instructions: {e}");
+    }
+    if let Err(e) = add_agents(&worktree) {
+        eprintln!("adding agents: {e}");
     }
     Ok(worktree)
 }

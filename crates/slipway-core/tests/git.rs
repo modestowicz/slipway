@@ -51,6 +51,7 @@ fn creates_a_project_and_a_feature() {
     assert_eq!(worktree, r.path().join("Example-new-feature"));
     assert_eq!(git_out(&worktree, &["branch", "--show-current"]), "new-feature");
     assert!(std::fs::read_to_string(worktree.join("CLAUDE.md")).unwrap().contains("## Rules"));
+    assert!(worktree.join(".claude/agents/slipway-developer.md").exists());
     let meta = std::fs::read_to_string(worktree.join("backlog/new-feature/meta.md")).unwrap();
     assert_eq!(meta, "# New Feature\n\nPlan");
 

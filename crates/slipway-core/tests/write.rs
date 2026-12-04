@@ -3,7 +3,7 @@ mod common;
 use std::fs;
 
 use common::Repos;
-use slipway_core::{DEFAULT_INSTRUCTIONS, add_instructions, check_instructions, replace_instructions, write_atomic};
+use slipway_core::{AGENTS, DEFAULT_INSTRUCTIONS, add_agents, add_instructions, check_instructions, replace_instructions, write_atomic};
 
 #[test]
 fn atomic_write_replaces_and_leaves_no_temp_file() {
@@ -20,7 +20,7 @@ fn instructions_are_added_once() {
     add_instructions(r.path(), DEFAULT_INSTRUCTIONS).unwrap();
     let created = fs::read_to_string(r.path().join("CLAUDE.md")).unwrap();
     assert!(created.starts_with("<!-- slipway -->\n## Backlog"));
-    assert!(created.ends_with("`WARNING:`.\n<!-- /slipway -->\n"));
+    assert!(created.ends_with("and stop implementation.\n<!-- /slipway -->\n"));
     add_instructions(r.path(), DEFAULT_INSTRUCTIONS).unwrap();
     assert_eq!(fs::read_to_string(r.path().join("CLAUDE.md")).unwrap(), created);
 
@@ -104,4 +104,24 @@ fn markers_count_only_at_the_start_of_a_line() {
     other.write("CLAUDE.md", "Mentions `<!-- slipway -->`.\n");
     add_instructions(other.path(), "New").unwrap();
     assert!(fs::read_to_string(other.path().join("CLAUDE.md")).unwrap().ends_with("\n\n<!-- slipway -->\nNew\n<!-- /slipway -->\n"));
+}
+
+#[test]
+fn agents_are_added_with_their_names() {
+    let r = Repos::new();
+    add_agents(r.path()).unwrap();
+    for (file, content) in AGENTS {
+        assert_eq!(fs::read_to_string(r.path().join(".claude/agents").join(file)).unwrap(), content);
+        let stem = file.strip_suffix(".md").unwrap();
+        assert!(content.contains(&format!("\nname: {stem}\n")), "{file}");
+    }
+}
+
+#[test]
+fn agents_keep_an_existing_file_and_add_the_missing_ones() {
+    let r = Repos::new();
+    let edited = r.write(".claude/agents/slipway-reviewer.md", "edited\r\n");
+    add_agents(r.path()).unwrap();
+    assert_eq!(fs::read(&edited).unwrap(), b"edited\r\n");
+    assert_eq!(fs::read_dir(r.path().join(".claude/agents")).unwrap().count(), AGENTS.len());
 }

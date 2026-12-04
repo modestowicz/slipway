@@ -65,7 +65,7 @@ let driver;
 let session;
 
 async function wd(method, path, body) {
-  const res = await fetch(`${DRIVER}${path}`, { method, body: body && JSON.stringify(body) });
+  const res = await fetch(`${DRIVER}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
   const data = await res.json();
   if (!res.ok) throw new Error(`${method} ${path}: ${JSON.stringify(data.value)}`);
   return data.value;
@@ -595,6 +595,7 @@ test('Preferences saves the CLAUDE.md block and replaces it in all open features
   const block = '<!-- slipway -->\n## Custom\n<!-- /slipway -->\n';
   for (const worktree of ['Created-first', 'Example-new-feature', 'Example-broken']) {
     assert.equal(readFileSync(join(repos, worktree, 'CLAUDE.md'), 'utf8'), block, worktree);
+    assert.equal(existsSync(join(repos, worktree, '.claude/agents/slipway-reviewer.md')), true, worktree);
   }
   assert.equal(existsSync(join(repos, 'Example/CLAUDE.md')), false);
   const config = JSON.parse(readFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), 'utf8'));

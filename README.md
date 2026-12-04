@@ -178,13 +178,26 @@ When Slipway creates a feature, or saves its description, it adds a block of ins
 
 - where the feature's backlog files are, and their format;
 - how to write a plan into them, and to commit it once you have answered all its questions;
-- how to implement the plan phase by phase, each with a documented result, a review by another agent and its own commit;
-- to block a phase on a problem it cannot fix, on a question for you, or when the phase used more than 25% of the Claude plan's 5-hour usage window;
-- once all phases are done, to add a `WARNING:` line to `meta.md` for each change that could harm the host machine (new dependencies, build scripts, network or file access outside the project).
+- to work as an orchestrator that runs the five subagents below (developer, reviewer, copywriter, designer, security), gives them only the input they need and resumes them when their context helps;
+- how to implement the plan phase by phase, each with a documented result, a review by the reviewer agent and its own commit;
+- to end the plan with a security phase, in which the security agent checks all the feature's changes and each confirmed risk to the host machine (new dependencies, build scripts, network or file access outside the project) becomes a `WARNING:` line in `meta.md`;
+- to block a phase on a problem it cannot fix or a decision only you can make.
 
 The block runs from a `<!-- slipway -->` line to a `<!-- /slipway -->` line, and is added only once. To have it added again, delete the whole block. The block is not feature-specific: it is committed with the feature, so features created from `main` after the merge already have it.
 
-Edit the text for new features in **Preferences** > **Instructions**. Check **Also replace them in all open features of all projects** to also update `CLAUDE.md` in every open feature. Merged features and the projects' main worktrees are left alone, and the changes are left uncommitted.
+Edit the text for new features in **Preferences** > **Instructions**. Check **Also replace them in all open features of all projects** to also update `CLAUDE.md` and add the missing agent files (see below) in every open feature. Merged features and the projects' main worktrees are left alone, and the changes are left uncommitted.
+
+Custom instructions saved in Preferences keep their text when Slipway's default changes. To get the current workflow, replace them with the new default.
+
+Slipway also writes five Claude Code subagent files to `.claude/agents/` in the worktree, each only when it is missing:
+
+- `slipway-developer` implements one phase;
+- `slipway-reviewer` reviews one phase's changes;
+- `slipway-copywriter` writes and translates user-facing text;
+- `slipway-designer` draws SVG proposals for icons and UI graphics;
+- `slipway-security` checks the feature's changes for harm to the host machine.
+
+It never replaces an existing file, so your edits are kept. The files are committed with the feature, like `CLAUDE.md`. To get a newer default, delete the file and save the feature's description.
 
 ## Folder layout
 
@@ -199,6 +212,7 @@ The repos folder holds every project and feature worktree side by side:
 │           ├── meta.md
 │           └── 10-backend.md
 └── Example-new-feature/              # feature = worktree, branch new-feature
+    ├── .claude/agents/               # subagents added by Slipway when missing
     └── backlog/
         └── new-feature/
             ├── meta.md               # feature name, description and plan
@@ -249,7 +263,7 @@ Slipway stores its settings in `config.json` in the app config folder (on Linux 
 Slipway only writes to git in these cases:
 
 - **New project**: `git init -b main <repos>/<Project>`, writes `backlog/meta.md`, and makes an empty first commit. If a step fails, the new folder is removed.
-- **New feature**: `git worktree add -b <feature> <repos>/<Project>-<feature> main`, then writes `backlog/<feature>/meta.md` and the instructions in `CLAUDE.md`.
+- **New feature**: `git worktree add -b <feature> <repos>/<Project>-<feature> main`, then writes `backlog/<feature>/meta.md`, the instructions in `CLAUDE.md` and the missing agent files in `.claude/agents/`.
 - **Merge**: see [Merging a feature](#merging-a-feature).
 - **Remove**: see [Removing a feature](#removing-a-feature).
 

@@ -86,7 +86,7 @@ Linux builds run on Ubuntu 22.04: an AppImage runs only on a glibc as new as the
 
 ```
 Cargo.toml             # workspace: crates/*, src-tauri, phone/wasm; profile `phone` for the WASM size
-crates/slipway-core/   # names, phase parsing, validation, scan, atomic write, CLAUDE.md instructions, git create, watcher; no Tauri
+crates/slipway-core/   # names, phase parsing, validation, scan, atomic write, CLAUDE.md instructions and agent files, git create, watcher; no Tauri
 crates/slipway-link/   # phone protocol over iroh: frames, pairing ticket, client (native and WASM), server with a Handler; no Tauri
                        # examples/test-server.rs: local relay and fake desktop for the phone WASM test
 phone/wasm/            # slipway-phone: wasm-bindgen wrapper over the slipway-link client; not a default member
@@ -123,6 +123,8 @@ Project and feature folder names: `^[A-Za-z0-9][A-Za-z0-9._-]*$`, no `..`, not e
 ### Instructions block
 
 The `<!-- slipway -->` and `<!-- /slipway -->` markers count only at the start of a line; a mention elsewhere does not count. A block added before the end marker existed runs to the end of the file. **Edit description** adds the name heading to a `meta.md` without one. With **Also replace them in all open features**, a symlinked `CLAUDE.md` has the link's target rewritten. The instructions text must not be empty or contain the markers. Text equal to the default is not stored, so a newer default applies to it.
+
+The agent files come from this repo's `.claude/agents/`, embedded with `include_str!` (`AGENTS`). `add_agents` writes each one only when its path does not exist, a symlink included, and never replaces it.
 
 ### Watching
 
@@ -172,12 +174,12 @@ Callable from the devtools console with `window.__TAURI__.core.invoke(name, args
 | `terminal_resize` | `project, feature, cols, rows` | stores the UI's terminal size, and resizes the PTY if the UI is the last active viewer |
 | `create_project` | `name, description` | path of the new repo; error if the folder exists |
 | `list_features` | `project` | open features `[{name, title, description, path, error?, phases: [{status, error}]}]`; `title` is the feature's name, `name` its folder; drops the saved feature, phases and expanded state of features no longer open (merged or removed) |
-| `create_feature` | `project, name, title, description` | path of the new worktree, with `# <title>` in `meta.md` and the `CLAUDE.md` instructions; error if the folder or branch exists, the title is empty, over 100 characters or not one line, or the description is empty |
+| `create_feature` | `project, name, title, description` | path of the new worktree, with `# <title>` in `meta.md`, the `CLAUDE.md` instructions and the missing `.claude/agents/` files; error if the folder or branch exists, the title is empty, over 100 characters or not one line, or the description is empty |
 | `get_feature` | `project, feature` | open feature with `title`, `open_phase?` (the saved open phase's file), `description_expanded?` (true when its description was left expanded) and `phases: [{file, name, description, status, updated_at, error?}]` in order |
-| `set_feature_description` | `project, feature, description` | rewrites the open feature's `meta.md`, keeping its title heading, and adds the `CLAUDE.md` instructions if missing; error if the description is empty |
+| `set_feature_description` | `project, feature, description` | rewrites the open feature's `meta.md`, keeping its title heading, and adds the `CLAUDE.md` instructions and `.claude/agents/` files if missing; error if the description is empty |
 | `get_archive` | `project` | merged features with `title` and `phases` in order, without `status` |
 | `get_instructions` | | the `CLAUDE.md` instructions text, without the markers |
-| `set_instructions` | `text, apply` | saves the text for new features; with `apply`, replaces the block in every open feature of every project. `{updated, errors}`: the number of features updated and `"<project>/<feature>: <error>"` for each failure; error if the text is empty or contains a marker |
+| `set_instructions` | `text, apply` | saves the text for new features; with `apply`, replaces the block and adds the missing `.claude/agents/` files in every open feature of every project. `{updated, errors}`: the number of features updated and `"<project>/<feature>: <error>"` for each failure; error if the text is empty or contains a marker |
 | `merge_feature` | `project, feature` | squashes the open feature into one commit on `main` named after its title, kills its terminal, removes its worktree and deletes its branch; error with git's message, or `merged, but the worktree was not removed: ...` / `merged, but the branch was not deleted: ...`, after which the feature is in the Archive and the rest is cleaned up by hand |
 | `remove_feature` | `project, feature` | discards an open feature without merging: kills its terminal, removes its worktree with `--force`, then deletes its branch with `-D`; `feature not found` for a merged or unknown feature; git's error if the worktree remove fails (the feature stays open; its terminal is stopped and files may be partly deleted), or `removed, but the branch was not deleted: ...` (the feature is gone) |
 | `get_keep_awake` | | whether the app holds the keep-awake assertion (false when the OS refused it at start, even with `keep_awake` saved) |
