@@ -179,7 +179,7 @@ When Slipway creates a feature, or saves its description, it adds a block of ins
 - where the feature's backlog files are, and their format;
 - how to write a plan into them, and to commit it once you have answered all its questions;
 - to work as an orchestrator that runs the five subagents below (developer, reviewer, copywriter, designer, security), gives them only the input they need and resumes them when their context helps;
-- how to implement the plan phase by phase, each with a documented result, a review by the reviewer agent and its own commit;
+- how to implement the plan phase by phase, each with a documented result, a review by the reviewer agent answered by the developer agent, which fixes or rejects each finding, and its own commit;
 - to end the plan with a security phase, in which the security agent checks all the feature's changes and each confirmed risk to the host machine (new dependencies, build scripts, network or file access outside the project) becomes a `WARNING:` line in `meta.md`;
 - to block a phase on a problem it cannot fix or a decision only you can make.
 
@@ -191,7 +191,7 @@ Custom instructions saved in Preferences keep their text when Slipway's default 
 
 Slipway also writes five Claude Code subagent files to `.claude/agents/` in the worktree, each only when it is missing:
 
-- `slipway-developer` implements one phase;
+- `slipway-developer` implements one phase and fixes or rejects its review findings;
 - `slipway-reviewer` reviews one phase's changes;
 - `slipway-copywriter` writes and translates user-facing text;
 - `slipway-designer` draws SVG proposals for icons and UI graphics;

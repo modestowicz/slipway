@@ -34,7 +34,7 @@ The agent runs inside a Docker container (see the container instructions for the
 
 This session is the orchestrator: only it plans, edits the backlog, commits, talks to the user and runs subagents. Subagents cannot run subagents and never ask the user. The agents are in `.claude/agents/`:
 
-- `slipway-developer` implements one phase. Input: the phase file path, plus answers or context. Output: status, changed files, tests, notes.
+- `slipway-developer` implements one phase and answers its review. Input: the phase file path, plus answers, context or the reviewer's table. Output: status, changed files, tests, notes, and a `Where | What | Verdict | Why` table for a review.
 - `slipway-reviewer` reviews one diff. Input: the command that prints it and the phase file path. Output: a `Where | What | Why` table.
 - `slipway-copywriter` writes and translates user-facing text. Input: a brief. Output: the texts.
 - `slipway-designer` draws 3 SVG proposals. Input: the criteria and an output folder. Output: the file paths.
@@ -45,7 +45,7 @@ A subagent reading this: skip this `## Backlog` section and follow your own inst
 Keep context small, yours and the subagents':
 
 - Give a subagent only its input: paths, not file contents or conversation history.
-- Resume a subagent (`SendMessage` with its ID) when its context helps the next step: the developer for answers and fixes in its phase, the reviewer to re-review fixes, the designer for the next round. Start a new developer and reviewer for each phase.
+- Resume a subagent (`SendMessage` with its ID) when its context helps the next step: the developer for answers and fixes in its phase, the designer for the next round. Start a new developer and reviewer for each phase.
 - Answer subagent questions yourself from the plan and the code. Only a decision about the plan itself goes to the user: block the phase for it.
 - Use the caveman and ponytail skills when they are installed.
 
@@ -70,12 +70,12 @@ Implement every phase with these steps, also one you are asked to implement dire
 2. `## Copy`: run `slipway-copywriter` with the brief, check the texts and add them to the section. `## Design`: run `slipway-designer` with the criteria and `backlog/<feature>/design/` as the folder. Look at the proposals (convert them to PNG to view them, if a converter such as `rsvg-convert` is installed). Pick one, or resume the designer with updated criteria, for at most 3 rounds. Copy the chosen file to the target path, delete `design/`, and note the choice in the section.
 3. Run `slipway-developer` with the phase file path. Answer its questions by resuming it.
 4. When it is done, stage all changes (`git add -A`) and run `slipway-reviewer` with `git diff --cached -- . ':!backlog'` and the phase file path.
-5. Verify each reported item against the code. Fix the ones you agree with: small fixes yourself, larger ones by resuming the developer. When the fixes are not trivial, run `git add -N .` and resume the reviewer with `git diff -- . ':!backlog'` (only the changes since the review).
-6. Document the result in the phase file under `## Result`, from the developer's report and your fixes. Add a `## Review` table, one row per item:
+5. Unless the reviewer reports `No findings.`, resume the developer with the reviewer's table. It alone confirms or rejects each finding, fixes the confirmed ones, and replies with a `Where | What | Verdict | Why` table (`fixed` or `rejected`, with what was changed or the grounds). Do not check its verdicts and do not run another review.
+6. Document the result in the phase file under `## Result`, from the developer's report. Add a `## Review` table: the developer's table, copied unchanged:
 
-   | Reported | Fixed |
-   |---|---|
-   | What was reported | Yes, or No: why |
+   | Where | What | Verdict | Why |
+   |---|---|---|---|
+   | `path:line` | What was reported | fixed or rejected | What was changed, or the grounds |
 
 7. Set its status to `done`, stage all changes (`git add -A`) and commit them.
 
