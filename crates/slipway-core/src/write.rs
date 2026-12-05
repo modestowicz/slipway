@@ -25,9 +25,9 @@ const MARKER: &str = "<!-- slipway -->";
 /// Marks its end, so a replacement keeps what follows. Blocks added before it existed run to the end of the file.
 const END_MARKER: &str = "<!-- /slipway -->";
 
-/// Default backlog instructions for Claude Code, without the markers. Not feature-specific, so features merging
+/// The backlog instructions for Claude Code, without the markers. Not feature-specific, so features merging
 /// into main add the same block.
-pub const DEFAULT_INSTRUCTIONS: &str = "## Backlog
+pub const INSTRUCTIONS: &str = "## Backlog
 
 - This worktree's feature is the folder in `backlog/` named after the current git branch. Its `meta.md` is a `# Name` heading with the feature's name, then the feature's description and plan; its other `.md` files are the phases. Edit them directly.
 - Phase file name: `<number>-<slug>.md`, for example `10-schema.md`, `20-backend.md`. Numbers set the order and must be unique.
@@ -98,19 +98,8 @@ In the security phase, steps 2 to 5 are: run `slipway-security` with `git diff m
 To block a phase (a problem you cannot fix, or a decision only the user can make): set its status to `blocked`, document the reason in the phase file under `## Blocked`, and stop implementation.
 ";
 
-/// Instructions the app can write as a block: not empty, and without the markers, which would split the block.
-pub fn check_instructions(text: &str) -> Result<(), String> {
-    if text.trim().is_empty() {
-        return Err("the instructions are empty".to_string());
-    }
-    if text.contains(MARKER) || text.contains(END_MARKER) {
-        return Err(format!("the instructions must not contain {MARKER} or {END_MARKER}"));
-    }
-    Ok(())
-}
-
-fn block(text: &str) -> String {
-    format!("{MARKER}\n{}\n{END_MARKER}\n", text.trim_end())
+fn block() -> String {
+    format!("{MARKER}\n{}\n{END_MARKER}\n", INSTRUCTIONS.trim_end())
 }
 
 /// The first `marker` at the start of a line, so a mention of it in prose or a code span does not count.
@@ -126,14 +115,36 @@ fn read_claude_md(worktree: &Path) -> Result<(PathBuf, Vec<u8>), String> {
     }
 }
 
-/// Appends the backlog instructions `text` to `CLAUDE.md` in `worktree`, creating it if missing. Does nothing if a
+/// The file to write for `path`, a file in `worktree`: a symlink's target, or `path` in its parent's real folder,
+/// so a symlinked parent such as `.claude/agents` is followed too. Refuses a broken link and a real path outside
+/// the worktree, so Slipway never writes outside it through a link.
+fn real_path(worktree: &Path, path: &Path) -> Result<PathBuf, String> {
+    let rel = path.strip_prefix(worktree).unwrap_or(path).display();
+    let root = fs::canonicalize(worktree).map_err(|e| format!("{}: {e}", worktree.display()))?;
+    let real = match fs::symlink_metadata(path) {
+        Ok(m) if m.file_type().is_symlink() => fs::canonicalize(path).map_err(|_| format!("{rel}: broken link, not restored"))?,
+        Ok(_) => fs::canonicalize(path).map_err(|e| format!("{rel}: {e}"))?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else { return Err(format!("{rel}: no file name")) };
+            fs::canonicalize(parent).map_err(|e| format!("{rel}: {e}"))?.join(name)
+        }
+        Err(e) => return Err(format!("{rel}: {e}")),
+    };
+    if !real.starts_with(&root) {
+        return Err(format!("{rel}: points outside the worktree, not restored"));
+    }
+    Ok(real)
+}
+
+/// Appends the `INSTRUCTIONS` block to `CLAUDE.md` in `worktree`, creating it if missing. Does nothing if a
 /// block is there. Appends in place, not with `write_atomic`: a symlinked `CLAUDE.md` stays a link, and an edit
-/// made meanwhile is kept.
-pub fn add_instructions(worktree: &Path, text: &str) -> Result<(), String> {
+/// made meanwhile is kept. The link is followed only when its real path is inside the worktree.
+pub fn add_instructions(worktree: &Path) -> Result<(), String> {
     let (path, content) = read_claude_md(worktree)?;
     if find(&content, MARKER).is_some() {
         return Ok(());
     }
+    let target = real_path(worktree, &path)?;
     // One blank line before the block, whatever the file's line endings.
     let text_end = content.iter().rposition(|b| !matches!(b, b'\r' | b'\n'));
     let sep = match text_end.map(|i| content[i + 1..].iter().filter(|&&b| b == b'\n').count()) {
@@ -144,16 +155,18 @@ pub fn add_instructions(worktree: &Path, text: &str) -> Result<(), String> {
     fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&path)
-        .and_then(|mut f| f.write_all(format!("{sep}{}", block(text)).as_bytes()))
+        .open(&target)
+        .and_then(|mut f| f.write_all(format!("{sep}{}", block()).as_bytes()))
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Replaces the backlog instructions block in `CLAUDE.md` in `worktree` with `text`, or adds it if missing.
+/// Replaces the backlog instructions block in `CLAUDE.md` in `worktree` with `INSTRUCTIONS`, or adds it if missing.
+/// Does not write when the file already holds them. A symlinked `CLAUDE.md` is followed only when its real path
+/// is inside the worktree.
 /// The block runs to its end marker, or to the end of the file for a block added before end markers existed.
-pub fn replace_instructions(worktree: &Path, text: &str) -> Result<(), String> {
+pub fn replace_instructions(worktree: &Path) -> Result<(), String> {
     let (path, content) = read_claude_md(worktree)?;
-    let Some(start) = find(&content, MARKER) else { return add_instructions(worktree, text) };
+    let Some(start) = find(&content, MARKER) else { return add_instructions(worktree) };
     let end = match find(&content[start..], END_MARKER) {
         None => content.len(),
         Some(i) => {
@@ -161,12 +174,12 @@ pub fn replace_instructions(worktree: &Path, text: &str) -> Result<(), String> {
             e + [&b"\r\n"[..], b"\n"].iter().find(|nl| content[e..].starts_with(nl)).map_or(0, |nl| nl.len())
         }
     };
-    let new = [&content[..start], block(text).as_bytes(), &content[end..]].concat();
+    let new = [&content[..start], block().as_bytes(), &content[end..]].concat();
     if new == content {
         return Ok(());
     }
     // Written to the link's target, so a symlinked `CLAUDE.md` stays a link.
-    let target = fs::canonicalize(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let target = real_path(worktree, &path)?;
     write_atomic(&target, &new).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -180,9 +193,13 @@ pub const AGENTS: [(&str, &str); 5] = [
 ];
 
 /// Writes each of `AGENTS` missing from `.claude/agents/` in `worktree`. Never replaces a file, a symlink included.
+/// A symlinked folder is followed only when its real path is inside the worktree.
 pub fn add_agents(worktree: &Path) -> Result<(), String> {
     let dir = worktree.join(".claude").join("agents");
+    // Checked before and after creating the folder, so a linked `.claude` or `agents` gets nothing created in it.
+    real_path(worktree, &worktree.join(".claude"))?;
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    real_path(worktree, &dir)?;
     for (name, content) in AGENTS {
         let path = dir.join(name);
         let mut file = match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
@@ -196,4 +213,27 @@ pub fn add_agents(worktree: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Restores the default `AGENTS` in `.claude/agents/` in `worktree`, replacing edited ones. Other files in the folder
+/// are left alone, and a file that already holds its default is not written. A symlinked file or folder is followed
+/// only when its real path is inside the worktree. Tries every file, then returns their errors joined with `; `.
+pub fn replace_agents(worktree: &Path) -> Result<(), String> {
+    let dir = worktree.join(".claude").join("agents");
+    // A linked `.claude` must not get an `agents` folder created in it; each file below checks `agents` itself.
+    real_path(worktree, &worktree.join(".claude"))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut errors = Vec::new();
+    for (name, content) in AGENTS {
+        let path = dir.join(name);
+        let result = match fs::read(&path) {
+            Ok(old) if old == content.as_bytes() => continue,
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(format!("{}: {e}", path.display())),
+            // Written to the link's target, so a symlinked file stays a link.
+            _ => real_path(worktree, &path)
+                .and_then(|target| write_atomic(&target, content.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))),
+        };
+        errors.extend(result.err());
+    }
+    if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
 }

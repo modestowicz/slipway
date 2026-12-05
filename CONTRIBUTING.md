@@ -122,7 +122,9 @@ Project and feature folder names: `^[A-Za-z0-9][A-Za-z0-9._-]*$`, no `..`, not e
 
 ### Instructions block
 
-The `<!-- slipway -->` and `<!-- /slipway -->` markers count only at the start of a line; a mention elsewhere does not count. A block added before the end marker existed runs to the end of the file. **Edit description** adds the name heading to a `meta.md` without one. With **Also replace them in all open features**, a symlinked `CLAUDE.md` has the link's target rewritten. The instructions text must not be empty or contain the markers. Text equal to the default is not stored, so a newer default applies to it.
+The `<!-- slipway -->` and `<!-- /slipway -->` markers count only at the start of a line; a mention elsewhere does not count. A block added before the end marker existed runs to the end of the file. **Edit description** adds the name heading to a `meta.md` without one. **Restore agent workflow settings** (`restore_workflow`) rewrites the block and replaces the agent files; a symlinked `CLAUDE.md` or agent file has the link's target rewritten. It then commits only the restored paths (and the targets of symlinks inside the worktree), leaving other staged changes out, and skips the commit when nothing changed. A path that `git status` lists before the restore (untracked included) holds the user's work: it is restored on disk but left out of the commit, and reported as `<path>: restored, not committed: it had uncommitted changes` when the restore changed it. Restore and commit errors do not stop the other files: all are returned joined with `; `.
+
+Every write to `CLAUDE.md` and `.claude/agents/` (`add_instructions`, `replace_instructions`, `add_agents`, `replace_agents`) goes through `real_path`, which follows a symlinked file or parent folder and refuses a real path outside the worktree (`<path>: points outside the worktree, not restored`) or a broken link (`<path>: broken link, not restored`), so Slipway never writes outside the worktree through a link.
 
 The agent files come from this repo's `.claude/agents/`, embedded with `include_str!` (`AGENTS`). `add_agents` writes each one only when its path does not exist, a symlink included, and never replaces it.
 
@@ -143,7 +145,7 @@ Git runs as the `git` binary without a shell. The project's first commit is `git
 `<app_config_dir>/config.json`:
 
 ```json
-{"repo_dir": "...", "terminal_commands": {"<Project>": "claude"}, "instructions": "...", "last_project": "<Project>",
+{"repo_dir": "...", "terminal_commands": {"<Project>": "claude"}, "last_project": "<Project>",
  "views": {"<Project>": {"feature": "<feature>", "phases": {"<feature>": "10-schema.md"}, "expanded": ["<feature>"]}},
  "devices": [{"id": "<endpoint ID>", "name": "Pixel", "paired_at": 1764000000}], "relay_url": "https://relay.example.com/",
  "keep_awake": true}
@@ -178,8 +180,7 @@ Callable from the devtools console with `window.__TAURI__.core.invoke(name, args
 | `get_feature` | `project, feature` | open feature with `title`, `open_phase?` (the saved open phase's file), `description_expanded?` (true when its description was left expanded) and `phases: [{file, name, description, status, updated_at, error?}]` in order |
 | `set_feature_description` | `project, feature, description` | rewrites the open feature's `meta.md`, keeping its title heading, and adds the `CLAUDE.md` instructions and `.claude/agents/` files if missing; error if the description is empty |
 | `get_archive` | `project` | merged features with `title` and `phases` in order, without `status`, sorted by the latest commit date of `backlog/<feature>/`, newest first (undated last, ties by name) |
-| `get_instructions` | | the `CLAUDE.md` instructions text, without the markers |
-| `set_instructions` | `text, apply` | saves the text for new features; with `apply`, replaces the block and adds the missing `.claude/agents/` files in every open feature of every project. `{updated, errors}`: the number of features updated and `"<project>/<feature>: <error>"` for each failure; error if the text is empty or contains a marker |
+| `restore_workflow` | `project` | in every open feature of the project, writes the default `CLAUDE.md` block and `.claude/agents/` files and commits only those paths as `Restore Slipway agent workflow` (no commit when nothing changed). `{restored, errors}`: the number of features restored and `"<feature>: <error>"` for each failure (`restored, but not committed: ...` when only the commit failed); error if the project is not found |
 | `merge_feature` | `project, feature` | squashes the open feature into one commit on `main` named after its title, kills its terminal, removes its worktree and deletes its branch; error with git's message, or `merged, but the worktree was not removed: ...` / `merged, but the branch was not deleted: ...`, after which the feature is in the Archive and the rest is cleaned up by hand |
 | `remove_feature` | `project, feature` | discards an open feature without merging: kills its terminal, removes its worktree with `--force`, then deletes its branch with `-D`; `feature not found` for a merged or unknown feature; git's error if the worktree remove fails (the feature stays open; its terminal is stopped and files may be partly deleted), or `removed, but the branch was not deleted: ...` (the feature is gone) |
 | `get_keep_awake` | | whether the app holds the keep-awake assertion (false when the OS refused it at start, even with `keep_awake` saved) |

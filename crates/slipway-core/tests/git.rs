@@ -4,7 +4,10 @@ use std::process::Command;
 use std::sync::Once;
 
 use common::Repos;
-use slipway_core::{archive_dates, create_feature, create_project, find_git, merge_feature, remove_feature, scan_project, sort_archive};
+use slipway_core::{
+    AGENTS, INSTRUCTIONS, archive_dates, create_feature, create_project, find_git, merge_feature, remove_feature, restore_workflow, scan_project,
+    sort_archive,
+};
 
 /// The create operations run git with the process environment, so the test identity is set there.
 fn git_env() {
@@ -47,10 +50,10 @@ fn creates_a_project_and_a_feature() {
     // The initial commit is empty: backlog files go in with the code.
     assert_eq!(git_out(&root, &["status", "--porcelain"]), "?? backlog/");
 
-    let worktree = create_feature(r.path(), "Example", "new-feature", "New Feature", "Plan", "## Rules").unwrap();
+    let worktree = create_feature(r.path(), "Example", "new-feature", "New Feature", "Plan").unwrap();
     assert_eq!(worktree, r.path().join("Example-new-feature"));
     assert_eq!(git_out(&worktree, &["branch", "--show-current"]), "new-feature");
-    assert!(std::fs::read_to_string(worktree.join("CLAUDE.md")).unwrap().contains("## Rules"));
+    assert!(std::fs::read_to_string(worktree.join("CLAUDE.md")).unwrap().contains(INSTRUCTIONS));
     assert!(worktree.join(".claude/agents/slipway-developer.md").exists());
     let meta = std::fs::read_to_string(worktree.join("backlog/new-feature/meta.md")).unwrap();
     assert_eq!(meta, "# New Feature\n\nPlan");
@@ -69,7 +72,7 @@ fn refuses_conflicts_and_bad_input() {
     git_env();
     let r = Repos::new();
     create_project(r.path(), "Example", "").unwrap();
-    create_feature(r.path(), "Example", "a", "T", "A", "R").unwrap();
+    create_feature(r.path(), "Example", "a", "T", "A").unwrap();
     r.write("Example/backlog/merged/meta.md", "Merged");
     r.write("Example-taken/file.txt", "");
     r.git(&["-C", "Example", "branch", "b", "main"]);
@@ -77,28 +80,28 @@ fn refuses_conflicts_and_bad_input() {
     let err = |res: Result<_, String>| res.unwrap_err();
     assert!(err(create_project(r.path(), "Example", "")).contains("folder exists"));
     assert!(err(create_project(r.path(), "a/b", "")).contains("invalid project name"));
-    assert!(err(create_feature(r.path(), "Example", "a", "T", "A", "R")).contains("folder exists"));
-    assert!(err(create_feature(r.path(), "Example", "taken", "T", "T", "R")).contains("folder exists"));
-    assert!(err(create_feature(r.path(), "Example", "b", "T", "B", "R")).contains("already exists"));
-    assert!(err(create_feature(r.path(), "Example", "merged", "T", "M", "R")).contains("already merged"));
-    assert!(err(create_feature(r.path(), "Example", "c", "T", " \n", "R")).contains("description"));
-    assert!(err(create_feature(r.path(), "Example", "con", "T", "C", "R")).contains("invalid feature name"));
-    assert!(err(create_feature(r.path(), "Missing", "c", "T", "C", "R")).contains("project not found"));
+    assert!(err(create_feature(r.path(), "Example", "a", "T", "A")).contains("folder exists"));
+    assert!(err(create_feature(r.path(), "Example", "taken", "T", "T")).contains("folder exists"));
+    assert!(err(create_feature(r.path(), "Example", "b", "T", "B")).contains("already exists"));
+    assert!(err(create_feature(r.path(), "Example", "merged", "T", "M")).contains("already merged"));
+    assert!(err(create_feature(r.path(), "Example", "c", "T", " \n")).contains("description"));
+    assert!(err(create_feature(r.path(), "Example", "con", "T", "C")).contains("invalid feature name"));
+    assert!(err(create_feature(r.path(), "Missing", "c", "T", "C")).contains("project not found"));
     for title in ["", " ", &"x".repeat(101), "One\nTwo", "A\tB", "A\u{2028}B"] {
-        assert!(err(create_feature(r.path(), "Example", "c", title, "C", "R")).contains("feature name must be one line"));
+        assert!(err(create_feature(r.path(), "Example", "c", title, "C")).contains("feature name must be one line"));
     }
     assert!(!r.path().join("Example-c").exists());
     assert_eq!(git_out(&r.path().join("Example"), &["branch", "--list", "c"]), "");
 
     let long = "ä".repeat(100);
-    let wt = create_feature(r.path(), "Example", "d", &long, "D\n", "R").unwrap();
+    let wt = create_feature(r.path(), "Example", "d", &long, "D\n").unwrap();
     assert_eq!(std::fs::read_to_string(wt.join("backlog/d/meta.md")).unwrap(), format!("# {long}\n\nD"));
 }
 
 /// Project `Example` and feature `f` with every phase `done` and committed.
 fn done_feature(r: &Repos) -> std::path::PathBuf {
     create_project(r.path(), "Example", "Example app").unwrap();
-    let wt = create_feature(r.path(), "Example", "f", "T", "Plan", "R").unwrap();
+    let wt = create_feature(r.path(), "Example", "f", "T", "Plan").unwrap();
     r.write("Example-f/backlog/f/10-a.md", "---\nstatus: done\n---\n# A\n");
     r.git(&["-C", "Example-f", "add", "-A"]);
     r.git(&["-C", "Example-f", "commit", "-q", "-m", "Phase A"]);
@@ -192,7 +195,7 @@ fn refuses_to_merge_unfinished_or_dirty_features() {
 
     let r = Repos::new();
     create_project(r.path(), "Example", "").unwrap();
-    create_feature(r.path(), "Example", "f", "T", "Plan", "R").unwrap();
+    create_feature(r.path(), "Example", "f", "T", "Plan").unwrap();
     r.git(&["-C", "Example-f", "add", "-A"]);
     r.git(&["-C", "Example-f", "commit", "-q", "-m", "Plan"]);
     assert!(err(&r).contains("no phases"));
@@ -344,4 +347,126 @@ fn archive_dates_without_commits() {
     let r = Repos::new();
     r.git(&["init", "-q", "-b", "main", "Empty"]);
     assert!(archive_dates(&r.path().join("Empty")).is_err());
+}
+
+/// Feature `f` from `create_feature`, with its files committed.
+fn committed_feature(r: &Repos) -> std::path::PathBuf {
+    create_project(r.path(), "Example", "Example app").unwrap();
+    let wt = create_feature(r.path(), "Example", "f", "T", "Plan").unwrap();
+    r.git(&["-C", "Example-f", "add", "-A"]);
+    r.git(&["-C", "Example-f", "commit", "-q", "-m", "Feature"]);
+    wt
+}
+
+#[test]
+fn restore_workflow_commits_only_its_files() {
+    git_env();
+    let r = Repos::new();
+    let wt = committed_feature(&r);
+    // Edited and committed, so the restore has something to commit.
+    let claude = std::fs::read_to_string(wt.join("CLAUDE.md")).unwrap();
+    r.write("Example-f/CLAUDE.md", &claude.replace("## Backlog", "## Edited"));
+    r.write("Example-f/.claude/agents/slipway-reviewer.md", "edited\n");
+    r.write("Example-f/code.txt", "code");
+    r.git(&["-C", "Example-f", "add", "-A"]);
+    r.git(&["-C", "Example-f", "commit", "-q", "-m", "Edits"]);
+    r.write("Example-f/other.txt", "staged");
+    r.git(&["-C", "Example-f", "add", "other.txt"]);
+    r.write("Example-f/code.txt", "changed");
+    let old = git_out(&wt, &["rev-parse", "HEAD"]);
+
+    restore_workflow(&wt).unwrap();
+    assert_eq!(git_out(&wt, &["log", "-1", "--format=%s%n%P"]), format!("Restore Slipway agent workflow\n{old}"));
+    assert_eq!(git_out(&wt, &["show", "--name-only", "--format=", "HEAD"]), ".claude/agents/slipway-reviewer.md\nCLAUDE.md");
+    assert_eq!(git_out(&wt, &["diff", "--cached", "--name-only"]), "other.txt");
+    assert_eq!(git_out(&wt, &["diff", "--name-only"]), "code.txt");
+    assert_eq!(std::fs::read_to_string(wt.join("CLAUDE.md")).unwrap(), claude);
+    for (file, content) in AGENTS {
+        assert_eq!(std::fs::read_to_string(wt.join(".claude/agents").join(file)).unwrap(), content);
+    }
+}
+
+#[test]
+fn restore_workflow_without_changes_makes_no_commit() {
+    git_env();
+    let r = Repos::new();
+    let wt = committed_feature(&r);
+    r.write("Example-f/.claude/agents/slipway-reviewer.md", "edited\n");
+    r.git(&["-C", "Example-f", "commit", "-q", "-am", "Edit"]);
+    restore_workflow(&wt).unwrap();
+    let head = git_out(&wt, &["rev-parse", "HEAD"]);
+    restore_workflow(&wt).unwrap();
+    assert_eq!(git_out(&wt, &["rev-parse", "HEAD"]), head);
+}
+
+#[test]
+fn restore_workflow_skips_ignored_agents() {
+    git_env();
+    let r = Repos::new();
+    create_project(r.path(), "Example", "Example app").unwrap();
+    let wt = create_feature(r.path(), "Example", "f", "T", "Plan").unwrap();
+    r.write("Example-f/.gitignore", ".claude/\n");
+    r.git(&["-C", "Example-f", "add", "-A"]);
+    r.git(&["-C", "Example-f", "commit", "-q", "-m", "Feature"]);
+    r.write("Example-f/.claude/agents/slipway-reviewer.md", "edited\n");
+    let head = git_out(&wt, &["rev-parse", "HEAD"]);
+    restore_workflow(&wt).unwrap();
+    assert_eq!(git_out(&wt, &["rev-parse", "HEAD"]), head);
+    assert_eq!(std::fs::read_to_string(wt.join(".claude/agents/slipway-reviewer.md")).unwrap(), AGENTS[1].1);
+}
+
+#[cfg(unix)]
+#[test]
+fn restore_workflow_commits_a_symlink_target_inside_the_worktree() {
+    git_env();
+    let r = Repos::new();
+    let wt = committed_feature(&r);
+    let outside = r.write("outside/developer.md", "edited\n");
+    std::fs::rename(wt.join("CLAUDE.md"), wt.join("AGENTS.md")).unwrap();
+    std::os::unix::fs::symlink("AGENTS.md", wt.join("CLAUDE.md")).unwrap();
+    std::fs::remove_file(wt.join(".claude/agents/slipway-developer.md")).unwrap();
+    std::os::unix::fs::symlink(&outside, wt.join(".claude/agents/slipway-developer.md")).unwrap();
+    r.write("Example-f/AGENTS.md", "Rules\n");
+    r.git(&["-C", "Example-f", "add", "-A"]);
+    r.git(&["-C", "Example-f", "commit", "-q", "-m", "Links"]);
+    let err = restore_workflow(&wt).unwrap_err();
+    assert_eq!(err, ".claude/agents/slipway-developer.md: points outside the worktree, not restored");
+    assert_eq!(git_out(&wt, &["log", "-1", "--format=%s"]), "Restore Slipway agent workflow");
+    assert_eq!(git_out(&wt, &["show", "--name-only", "--format=", "HEAD"]), "AGENTS.md");
+    assert!(std::fs::symlink_metadata(wt.join("CLAUDE.md")).unwrap().file_type().is_symlink());
+    assert_eq!(git_out(&wt, &["status", "--porcelain"]), "");
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), "edited\n");
+}
+
+#[test]
+fn restore_workflow_skips_dirty_files() {
+    git_env();
+    let r = Repos::new();
+    let wt = committed_feature(&r);
+    let claude = std::fs::read_to_string(wt.join("CLAUDE.md")).unwrap();
+    r.write("Example-f/CLAUDE.md", &claude.replace("## Backlog", "## Edited"));
+    r.write("Example-f/.claude/agents/slipway-reviewer.md", "edited\n");
+    r.git(&["-C", "Example-f", "commit", "-q", "-am", "Edits"]);
+    r.write("Example-f/CLAUDE.md", &format!("Mine\n\n{}", claude.replace("## Backlog", "## Edited")));
+
+    let err = restore_workflow(&wt).unwrap_err();
+    assert!(err.contains("CLAUDE.md: restored, not committed: it had uncommitted changes"), "{err}");
+    assert_eq!(git_out(&wt, &["show", "--name-only", "--format=", "HEAD"]), ".claude/agents/slipway-reviewer.md");
+    assert_eq!(std::fs::read_to_string(wt.join("CLAUDE.md")).unwrap(), format!("Mine\n\n{claude}"));
+    assert_eq!(git_out(&wt, &["status", "--porcelain"]), "M CLAUDE.md");
+}
+
+#[test]
+fn restore_workflow_does_not_report_a_dirty_file_it_left_unchanged() {
+    git_env();
+    let r = Repos::new();
+    let wt = committed_feature(&r);
+    r.write("Example-f/.claude/agents/slipway-reviewer.md", "edited\n");
+    r.git(&["-C", "Example-f", "commit", "-q", "-am", "Edit"]);
+    // Uncommitted, and already the default.
+    r.write("Example-f/.claude/agents/slipway-reviewer.md", AGENTS[1].1);
+    let head = git_out(&wt, &["rev-parse", "HEAD"]);
+    restore_workflow(&wt).unwrap();
+    assert_eq!(git_out(&wt, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git_out(&wt, &["status", "--porcelain"]), "M .claude/agents/slipway-reviewer.md");
 }

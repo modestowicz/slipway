@@ -75,12 +75,13 @@ The window reopens at its last size, position and maximized state (on Wayland, n
 
 ### Preferences
 
-Click **Preferences** in the sidebar, or press Cmd+, on macOS and Ctrl+, elsewhere. It has two tabs:
+Click **Preferences** in the sidebar, or press Cmd+, on macOS and Ctrl+, elsewhere. It has no tabs and shows:
 
-- **General**: the repos folder, with **Change** to pick another one (applies at once), and the terminal command of the open project (see [Terminal](#terminal)).
-- **Instructions**: the instructions for new features (see [Agent instructions](#agent-instructions)).
+- the repos folder, with **Change** to pick another one (applies at once);
+- the terminal command of the open project (see [Terminal](#terminal));
+- **Restore agent workflow settings in <Project>**, when a project is open: in every open feature of that project, it replaces the `CLAUDE.md` block and the five `slipway-*` agent files with Slipway's defaults (see [Agent instructions](#agent-instructions)), then commits them as `Restore Slipway agent workflow`. The commit holds only the restored files: other changes in the worktree stay as they were. A restored file that had uncommitted changes is restored on disk but left out of the commit, and the dialog lists it. A symlinked file or folder whose real path is outside the feature's worktree, or a broken link, is not restored, and the dialog lists it. A feature with nothing to change gets no commit. Merged features and the project's main worktree are left alone. The dialog stays open and shows how many features were restored, or which ones failed and why.
 
-**Save** stores the terminal command and the instructions; **Cancel** drops their changes.
+**Save** stores the terminal command; **Cancel** drops its change. Changing the repos folder removes the terminal command field and the restore button, since the open project may not be in the new folder.
 
 ### Sidebar
 
@@ -115,7 +116,7 @@ Errors, including git's messages, show in the form.
 
 ### Terminal
 
-Each project can have a terminal command, set in **Preferences** > **General** (clear the field to remove it). In an open feature, the **Terminal** button replaces the board with a terminal that runs the command in the feature's worktree. Without a command, it shows **Set terminal command**, which opens Preferences. **Backlog** switches back to the board.
+Each project can have a terminal command, set in **Preferences** (clear the field to remove it). In an open feature, the **Terminal** button replaces the board with a terminal that runs the command in the feature's worktree. Without a command, it shows **Set terminal command**, which opens Preferences. **Backlog** switches back to the board.
 
 - On macOS and Linux, the command runs through your login shell (`$SHELL -l -i -c '<command>'`), so your `PATH`, aliases and functions from `.zshrc` or `.bashrc` work. On Windows, it runs as `cmd /c <command>`.
 - Each feature has its own process. It keeps running while you look at the board or another feature, and the terminal keeps its screen and scroll position.
@@ -183,11 +184,9 @@ When Slipway creates a feature, or saves its description, it adds a block of ins
 - to end the plan with a security phase, in which the security agent checks all the feature's changes and each confirmed risk to the host machine (new dependencies, build scripts, network or file access outside the project) becomes a `WARNING:` line in `meta.md`;
 - to block a phase on a problem it cannot fix or a decision only you can make.
 
-The block runs from a `<!-- slipway -->` line to a `<!-- /slipway -->` line, and is added only once. To have it added again, delete the whole block. The block is not feature-specific: it is committed with the feature, so features created from `main` after the merge already have it.
+The block runs from a `<!-- slipway -->` line to a `<!-- /slipway -->` line, and is added only once. To have it added again, delete the whole block. The block is not feature-specific: it is committed with the feature, so features created from `main` after the merge already have it. A symlinked `CLAUDE.md`, agent file or `.claude/agents` folder is followed only when its real path is inside the feature's worktree: Slipway refuses to write through a link that points outside it, or through a broken link.
 
-Edit the text for new features in **Preferences** > **Instructions**. Check **Also replace them in all open features of all projects** to also update `CLAUDE.md` and add the missing agent files (see below) in every open feature. Merged features and the projects' main worktrees are left alone, and the changes are left uncommitted.
-
-Custom instructions saved in Preferences keep their text when Slipway's default changes. To get the current workflow, replace them with the new default.
+To get the current default block after a Slipway update, or to undo your edits to it, use **Restore agent workflow settings** in [Preferences](#preferences).
 
 Slipway also writes five Claude Code subagent files to `.claude/agents/` in the worktree, each only when it is missing:
 
@@ -197,7 +196,7 @@ Slipway also writes five Claude Code subagent files to `.claude/agents/` in the 
 - `slipway-designer` draws SVG proposals for icons and UI graphics;
 - `slipway-security` checks the feature's changes for harm to the host machine.
 
-It never replaces an existing file, so your edits are kept. The files are committed with the feature, like `CLAUDE.md`. To get a newer default, delete the file and save the feature's description.
+Creating a feature or saving its description never replaces an existing file, so your edits are kept. The files are committed with the feature, like `CLAUDE.md`. **Restore agent workflow settings** in [Preferences](#preferences) replaces all five with the defaults and commits them.
 
 ## Folder layout
 
@@ -256,7 +255,7 @@ Invalid files are never hidden: they show with an error icon next to the title (
 
 ## Configuration
 
-Slipway stores its settings in `config.json` in the app config folder (on Linux `~/.config/com.modestowicz.slipway/`): the repos folder, the terminal commands, your edited instructions, the last view, the paired phones and **Keep awake** (`keep_awake`). The terminal command is per machine, so it is not stored in the project. Slipway reads the file on every action, so a hand edit applies at once, except `keep_awake`, which applies at the next start.
+Slipway stores its settings in `config.json` in the app config folder (on Linux `~/.config/com.modestowicz.slipway/`): the repos folder, the terminal commands, the last view, the paired phones and **Keep awake** (`keep_awake`). The terminal command is per machine, so it is not stored in the project. Slipway reads the file on every action, so a hand edit applies at once, except `keep_awake`, which applies at the next start.
 
 ## What Slipway changes on disk
 
@@ -264,6 +263,7 @@ Slipway only writes to git in these cases:
 
 - **New project**: `git init -b main <repos>/<Project>`, writes `backlog/meta.md`, and makes an empty first commit. If a step fails, the new folder is removed.
 - **New feature**: `git worktree add -b <feature> <repos>/<Project>-<feature> main`, then writes `backlog/<feature>/meta.md`, the instructions in `CLAUDE.md` and the missing agent files in `.claude/agents/`.
+- **Restore agent workflow settings**: in each open feature of the project, rewrites `CLAUDE.md`'s block and the `slipway-*` files in `.claude/agents/`, then `git add` and `git commit -m "Restore Slipway agent workflow" -- <those paths>`, skipping the commit when nothing changed.
 - **Merge**: see [Merging a feature](#merging-a-feature).
 - **Remove**: see [Removing a feature](#removing-a-feature).
 

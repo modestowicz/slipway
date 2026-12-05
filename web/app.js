@@ -305,62 +305,52 @@ function openEditDescription() {
   dialog.showModal();
 }
 
-// General: the repos folder (applied at once) and the open project's terminal command. Instructions: the CLAUDE.md block for new features, optionally written to every open feature of every project.
+// The repos folder (applied at once), the open project's terminal command and a button that restores the agent workflow in its open features.
 let preferencesOpening = false;
-async function openPreferences(tab = 'general') {
+async function openPreferences() {
   // A second Ctrl+, while the first one still reads would replace its form.
   if (preferencesOpening) return;
   preferencesOpening = true;
   const project = state.project?.name;
   const savedCommand = state.project?.terminal_command ?? '';
-  let savedText = null;
-  let readError = null;
   // The repos folder is read again: a load that failed, for example on a folder that is gone, leaves it out of the state.
-  const [repoDir] = await Promise.all([
-    api.getRepoDir().catch(() => state.repoDir),
-    api.getInstructions().then(text => { savedText = text; }, err => { readError = `Could not read the instructions: ${message(err)}`; }),
-  ]).finally(() => { preferencesOpening = false; });
+  const repoDir = await api.getRepoDir().catch(() => state.repoDir).finally(() => { preferencesOpening = false; });
   const dir = h('code', { class: 'path' }, repoDir ?? 'Not set');
   let command = project && h('input', { id: 'terminal-command', name: 'command', autocomplete: 'off', spellcheck: false, value: savedCommand });
-  // Hidden on the other tab, so an empty text there would block Save without a message: show it.
-  const instructions = h('textarea', { name: 'instructions', rows: 20, required: true, spellcheck: false, value: savedText ?? '', oninvalid: () => show('instructions') });
-  const apply = h('input', { type: 'checkbox', name: 'apply' });
   const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
   const submit = h('button', { type: 'submit', class: 'primary' }, 'Save');
   const dialog = $('create');
   const showFormError = text => { error.textContent = text; error.hidden = false; };
+  const restoreStatus = h('p', { class: 'hint', role: 'status' });
+  const restore = project && h('button', { type: 'button', id: 'restore-workflow', onclick: restoreWorkflow }, `Restore agent workflow settings in ${project}`);
+  const restoreField = restore && h('div', { class: 'field' }, restore,
+    h('small', { class: 'hint' }, 'Replaces edited CLAUDE.md blocks and slipway-* agent files with the defaults and commits them in each feature'),
+    restoreStatus);
+  async function restoreWorkflow() {
+    error.hidden = true;
+    restoreStatus.textContent = '';
+    restore.disabled = true;
+    try {
+      const { restored, errors } = await api.restoreWorkflow(project);
+      const done = restored === 1 ? 'Restored and committed in 1 feature' : `Restored and committed in ${restored} features`;
+      if (!errors.length) restoreStatus.textContent = restored ? done : 'No open features to restore';
+      else showFormError(`${restored ? `${done}. ` : ''}Could not restore or commit in these features:\n${errors.join('\n')}`);
+    } catch (err) {
+      showFormError(message(err));
+    } finally {
+      restore.disabled = false;
+    }
+  }
   async function changeRepoDir() {
     error.hidden = true;
     const path = await pickRepoDir(showFormError);
     if (!path) return;
     dir.textContent = path;
-    // The open project may not be in the new folder: its command field goes.
+    // The open project may not be in the new folder: its command field and restore button go.
     command?.closest('label').remove();
     command = null;
+    restoreField?.remove();
   }
-
-  const panels = {
-    general: h('div', { class: 'prefs-tab' },
-      h('div', { class: 'field' }, h('span', {}, 'Repos folder'),
-        h('div', { class: 'repo-row' }, dir,
-          h('button', { type: 'button', id: 'repo-dir', onclick: changeRepoDir }, 'Change'))),
-      command && h('label', {}, h('span', {}, `Terminal command for ${project}`), command,
-        h('small', { class: 'hint' }, 'Runs in the feature\'s worktree, for example ', h('code', {}, 'claude')))),
-    instructions: h('div', { class: 'prefs-tab' }, readError
-      ? h('p', { class: 'form-error' }, readError)
-      : [h('label', {}, h('span', {}, 'Added to CLAUDE.md in new features'), instructions),
-        h('label', { class: 'check' }, apply, h('span', {}, 'Also replace them in all open features of all projects'))]),
-  };
-  const buttons = Object.fromEntries(Object.keys(panels).map(name =>
-    [name, h('button', { type: 'button', id: `prefs-${name}`, onclick: () => show(name) }, name === 'general' ? 'General' : 'Instructions')]));
-  function show(name) {
-    for (const [key, panel] of Object.entries(panels)) {
-      panel.hidden = key !== name;
-      buttons[key].classList.toggle('selected', key === name);
-      buttons[key].setAttribute('aria-pressed', key === name);
-    }
-  }
-  show(tab);
 
   async function save(e) {
     e.preventDefault();
@@ -369,16 +359,6 @@ async function openPreferences(tab = 'general') {
     const commandChanged = command && command.value !== savedCommand;
     try {
       if (commandChanged) await api.setTerminalCommand(project, command.value);
-      if (!readError && (instructions.value !== savedText || apply.checked)) {
-        const { errors } = await api.setInstructions(instructions.value, apply.checked);
-        if (errors.length) {
-          // The text is saved and the other features are updated: only the failed ones are left to report.
-          const failed = `Saved, but these features were not updated:\n${errors.join('\n')}`;
-          if (commandChanged) load();
-          if (!form.isConnected) return showError(failed);
-          return showFormError(failed);
-        }
-      }
       if (form.isConnected) dialog.close();
       if (commandChanged) {
         await load();
@@ -398,8 +378,12 @@ async function openPreferences(tab = 'general') {
 
   const form = h('form', { class: 'create preferences', onsubmit: save },
     h('h2', {}, 'Preferences'),
-    h('div', { class: 'view-switch prefs-tabs', role: 'group', 'aria-label': 'Section' }, Object.values(buttons)),
-    Object.values(panels),
+    h('div', { class: 'field' }, h('span', {}, 'Repos folder'),
+      h('div', { class: 'repo-row' }, dir,
+        h('button', { type: 'button', id: 'repo-dir', onclick: changeRepoDir }, 'Change'))),
+    command && h('label', {}, h('span', {}, `Terminal command for ${project}`), command,
+      h('small', { class: 'hint' }, 'Runs in the feature\'s worktree, for example ', h('code', {}, 'claude'))),
+    restoreField,
     error,
     h('div', { class: 'actions' },
       h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'),

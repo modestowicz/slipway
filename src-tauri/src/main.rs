@@ -15,8 +15,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use slipway_core::{
-    DEFAULT_INSTRUCTIONS, Feature, Project, Watcher, add_agents, add_instructions, check_instructions, meta_text, replace_instructions, scan,
-    scan_project, valid_name, write_atomic,
+    Feature, Project, Watcher, add_agents, add_instructions, meta_text, scan, scan_project, valid_name, write_atomic,
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, RunEvent};
@@ -28,9 +27,6 @@ struct Config {
     /// Project name to the command its terminal runs.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     terminal_commands: BTreeMap<String, String>,
-    /// The `CLAUDE.md` backlog instructions, when they differ from the default.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    instructions: Option<String>,
     /// The project the app opens on start.
     #[serde(skip_serializing_if = "Option::is_none")]
     last_project: Option<String>,
@@ -168,10 +164,6 @@ fn set_keep_awake(app: AppHandle, enabled: bool) -> Result<(), String> {
             release();
         }
     })
-}
-
-fn instructions(app: &AppHandle) -> Result<String, String> {
-    Ok(read_config(app)?.instructions.unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string()))
 }
 
 fn repo_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -386,7 +378,7 @@ fn set_feature_description(app: AppHandle, project: String, feature: String, des
     write_atomic(&path.join("backlog").join(&feature).join("meta.md"), meta_text(&f.title, &description).as_bytes())
         .map_err(|e| e.to_string())?;
     // The description is saved by now, so a failure here must not report the save as failed.
-    if let Err(e) = instructions(&app).and_then(|text| add_instructions(&path, &text)).and_then(|_| add_agents(&path)) {
+    if let Err(e) = add_instructions(&path).and_then(|_| add_agents(&path)) {
         eprintln!("adding instructions and agents: {e}");
     }
     Ok(())
@@ -426,33 +418,20 @@ fn create_project(app: AppHandle, name: String, description: String) -> Result<P
 
 #[tauri::command(async)]
 fn create_feature(app: AppHandle, project: String, name: String, title: String, description: String) -> Result<PathBuf, String> {
-    slipway_core::create_feature(&repo_dir(&app)?, &project, &name, &title, &description, &instructions(&app)?)
+    slipway_core::create_feature(&repo_dir(&app)?, &project, &name, &title, &description)
 }
 
+/// Restores the default `CLAUDE.md` block and agent files in every open feature of the project, and commits them.
 #[tauri::command(async)]
-fn get_instructions(app: AppHandle) -> Result<String, String> {
-    instructions(&app)
-}
-
-/// Saves the instructions for new blocks and, with `apply`, replaces the block in every open feature of every project.
-#[tauri::command(async)]
-fn set_instructions(app: AppHandle, text: String, apply: bool) -> Result<Value, String> {
-    check_instructions(&text)?;
-    // Default text is not stored, so a later default reaches it.
-    update_config(&app, |config| config.instructions = (text.trim_end() != DEFAULT_INSTRUCTIONS.trim_end()).then(|| text.clone()))?;
-    let (mut updated, mut errors) = (0, Vec::new());
-    if apply {
-        let projects = repo_dir(&app).and_then(|dir| scan(&dir).map_err(|e| e.to_string()));
-        for project in projects.map_err(|e| format!("Saved, but the features could not be listed: {e}"))? {
-            for feature in project.features {
-                match replace_instructions(&feature.path, &text).and_then(|_| add_agents(&feature.path)) {
-                    Ok(()) => updated += 1,
-                    Err(e) => errors.push(format!("{}/{}: {e}", project.name, feature.name)),
-                }
-            }
+fn restore_workflow(app: AppHandle, project: String) -> Result<Value, String> {
+    let (mut restored, mut errors) = (0, Vec::new());
+    for feature in self::project(&app, &project)?.features {
+        match slipway_core::restore_workflow(&feature.path) {
+            Ok(()) => restored += 1,
+            Err(e) => errors.push(format!("{}: {e}", feature.name)),
         }
     }
-    Ok(json!({"updated": updated, "errors": errors}))
+    Ok(json!({"restored": restored, "errors": errors}))
 }
 
 #[tauri::command(async)]
@@ -520,8 +499,7 @@ fn main() {
             get_feature,
             set_feature_description,
             get_archive,
-            get_instructions,
-            set_instructions,
+            restore_workflow,
             merge_feature,
             remove_feature,
             get_keep_awake,

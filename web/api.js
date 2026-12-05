@@ -14,9 +14,8 @@ export const createFeature = (project, name, title, description) => invoke('crea
 export const getFeature = (project, feature) => invoke('get_feature', { project, feature });
 export const setFeatureDescription = (project, feature, description) => invoke('set_feature_description', { project, feature, description });
 export const getArchive = project => invoke('get_archive', { project });
-export const getInstructions = () => invoke('get_instructions');
-// Resolves to {updated, errors}: with apply, the open features whose CLAUDE.md block was replaced, and the failures.
-export const setInstructions = (text, apply) => invoke('set_instructions', { text, apply });
+// Resolves to {restored, errors}: the number of open features whose CLAUDE.md block and agent files were restored and committed, and the failures.
+export const restoreWorkflow = project => invoke('restore_workflow', { project });
 // Resolves to {url, svg, ttl}: the pairing URL, its QR code as SVG text, and its validity in seconds.
 export const phonePair = () => invoke('phone_pair');
 // Resolves to [{id, name, paired_at}], paired_at in seconds since the epoch.

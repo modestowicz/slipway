@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{Feature, Status, add_agents, add_instructions, meta_text, scan_project, valid_name, write_atomic};
+use crate::{AGENTS, Feature, Status, add_agents, add_instructions, meta_text, replace_agents, replace_instructions, scan_project, valid_name, write_atomic};
 
 /// The `git` binary. An app started from Finder, the Dock or the Start menu does not get the shell's `PATH`,
 /// so the usual install folders are tried after it.
@@ -87,15 +87,8 @@ pub fn create_project(repos: &Path, name: &str, description: &str) -> Result<Pat
     Ok(root)
 }
 
-/// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md` with `title` and `description`, the `instructions` in `CLAUDE.md`, and the missing `AGENTS` in `.claude/agents/`. Git refuses an existing branch.
-pub fn create_feature(
-    repos: &Path,
-    project: &str,
-    name: &str,
-    title: &str,
-    description: &str,
-    instructions: &str,
-) -> Result<PathBuf, String> {
+/// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md` with `title` and `description`, the `INSTRUCTIONS` in `CLAUDE.md`, and the missing `AGENTS` in `.claude/agents/`. Git refuses an existing branch.
+pub fn create_feature(repos: &Path, project: &str, name: &str, title: &str, description: &str) -> Result<PathBuf, String> {
     let root = project_root(repos, project, name)?;
     let title = title.trim();
     if title.is_empty() || title.chars().count() > 100 || title.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
@@ -117,13 +110,73 @@ pub fn create_feature(
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     write_atomic(&dir.join("meta.md"), meta_text(title, description).as_bytes()).map_err(|e| e.to_string())?;
     // The feature exists by now, so a failure here must not report it as not created. The next description save retries.
-    if let Err(e) = add_instructions(&worktree, instructions) {
+    if let Err(e) = add_instructions(&worktree) {
         eprintln!("adding instructions: {e}");
     }
     if let Err(e) = add_agents(&worktree) {
         eprintln!("adding agents: {e}");
     }
     Ok(worktree)
+}
+
+/// Writes the default `INSTRUCTIONS` block to `CLAUDE.md` and the default `AGENTS` to `.claude/agents/` in `worktree`,
+/// then commits only those paths (and the targets of symlinked ones inside the worktree): other staged changes stay
+/// staged and out of the commit. Makes no commit when nothing changed. A path with uncommitted changes before the
+/// restore is restored on disk but left out of the commit, and reported. Errors: restore errors, then the skipped
+/// paths, then a commit error, joined with `; `.
+pub fn restore_workflow(worktree: &Path) -> Result<(), String> {
+    let root = fs::canonicalize(worktree).map_err(|e| format!("{}: {e}", worktree.display()))?;
+    let mut paths = Vec::new();
+    for rel in std::iter::once("CLAUDE.md".to_string()).chain(AGENTS.iter().map(|(name, _)| format!(".claude/agents/{name}"))) {
+        let path = worktree.join(&rel);
+        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+            // A target outside the worktree is not in this repo, so only the link is committed.
+            if let Some(target) = fs::canonicalize(&path).ok().and_then(|t| t.strip_prefix(&root).ok().map(Path::to_path_buf)) {
+                paths.push(target.to_string_lossy().into_owned());
+            }
+        }
+        paths.push(rel);
+    }
+    // A path changed before the restore holds the user's work, so it is not committed. Kept with its content, to
+    // report it only when the restore changed it.
+    let args: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let status = git(worktree, &[&["status", "--porcelain=v2", "-z", "--untracked-files=all", "--"][..], &args].concat())?;
+    let mut dirty = Vec::new();
+    let mut entries = status.split('\0');
+    while let Some(e) = entries.next() {
+        // v2 entries end with the path, after 8 fields (`1`), 9 (`2`, a rename, then its old path) or 10 (`u`); `?` after 1.
+        let fields = match e.as_bytes().first() { Some(b'1') => 9, Some(b'2') => 10, Some(b'u') => 11, _ => 2 };
+        dirty.extend(e.splitn(fields, ' ').nth(fields - 1));
+        if e.starts_with('2') {
+            dirty.extend(entries.next());
+        }
+    }
+    let dirty: Vec<(&str, Option<Vec<u8>>)> = dirty.into_iter().map(|p| (p, fs::read(worktree.join(p)).ok())).collect();
+    let mut errors: Vec<String> = [replace_instructions(worktree), replace_agents(worktree)].into_iter().filter_map(Result::err).collect();
+    for (p, before) in &dirty {
+        if fs::read(worktree.join(p)).ok() != *before {
+            errors.push(format!("{p}: restored, not committed: it had uncommitted changes"));
+        }
+    }
+    let paths: Vec<&str> = paths.iter().map(String::as_str).filter(|p| !dirty.iter().any(|(d, _)| d == p)).collect();
+    let commit = || {
+        // Untracked ignored paths make `git add` fail, and the user chose not to commit them.
+        let ignored = git(worktree, &[&["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--"][..], &paths].concat())?;
+        let paths: Vec<&str> = paths.iter().copied().filter(|p| !ignored.split('\0').any(|i| i == *p)).collect();
+        // Without paths, `git commit --` would commit everything staged.
+        if paths.is_empty() {
+            return Ok(());
+        }
+        git(worktree, &[&["add", "--"][..], &paths].concat())?;
+        if git(worktree, &[&["status", "--porcelain", "--"][..], &paths].concat())?.is_empty() {
+            return Ok(());
+        }
+        git(worktree, &[&["commit", "-q", "-m", "Restore Slipway agent workflow", "--"][..], &paths].concat()).map(drop)
+    };
+    if let Err(e) = commit() {
+        errors.push(format!("restored, but not committed: {e}"));
+    }
+    if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
 }
 
 /// `<repos>/<project>` after checking both names and that the project exists.

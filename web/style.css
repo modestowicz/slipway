@@ -421,13 +421,11 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px); }
 .create label span, .create .field span { color: var(--muted); font-size: 13px; font-weight: 500; }
 .create textarea { resize: vertical; }
 dialog:has(.preferences) { width: min(860px, calc(100vw - 32px)); }
-.create.preferences textarea, #terminal-command { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 12.5px; }
-.prefs-tabs { justify-self: start; }
-.prefs-tab { display: grid; gap: 16px; }
+#terminal-command { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 12.5px; }
 .repo-row { display: flex; align-items: center; gap: 8px; }
 .repo-row .path { flex: 1; min-width: 0; }
 .hint { color: var(--muted); font-size: 12.5px; }
-.create label.check { display: flex; align-items: center; gap: 8px; }
+#restore-workflow { justify-self: start; }
 .create .path { padding: 6px 10px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); overflow-wrap: anywhere; }
 .create.phone h3 { font-size: 14px; font-weight: 600; }
 .pairing { display: flex; gap: 16px; align-items: flex-start; }

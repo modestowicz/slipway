@@ -578,28 +578,66 @@ test('Edit description rewrites the feature meta.md', async () => {
   assert.equal(readFileSync(join(repos, 'Created-first/backlog/first/meta.md'), 'utf8'), '# First\n\nSecond plan');
 });
 
-test('Preferences saves the CLAUDE.md block and replaces it in all open features', async () => {
-  await run(`document.getElementById('preferences').click()`);
-  await until(`return document.getElementById('create').open`);
-  assert.equal(await run(`return document.querySelector('#create textarea').closest('[hidden]') !== null`), true);
-  assert.match(await run(`return document.querySelector('#create textarea').value`), /^## Backlog\n/);
-  // Empty instructions on the hidden tab: Save shows that tab instead of doing nothing.
-  await run(`document.querySelector('#create textarea').value = ''; document.querySelector('#create button[type=submit]').click()`);
-  await until(`return document.getElementById('prefs-instructions').getAttribute('aria-pressed') === 'true'`);
-  assert.equal(await run(`return document.getElementById('create').open`), true);
-  await run(`const f = document.querySelector('#create form');
-    f.instructions.value = '## Custom\\n';
-    f.apply.checked = true;
-    f.querySelector('button[type=submit]').click()`);
-  await until(`return !document.getElementById('create').open`);
-  const block = '<!-- slipway -->\n## Custom\n<!-- /slipway -->\n';
-  for (const worktree of ['Created-first', 'Example-new-feature', 'Example-broken']) {
-    assert.equal(readFileSync(join(repos, worktree, 'CLAUDE.md'), 'utf8'), block, worktree);
-    assert.equal(existsSync(join(repos, worktree, '.claude/agents/slipway-reviewer.md')), true, worktree);
+test('Preferences restores the agent workflow in the open features of the project and commits it', async () => {
+  await navigate('#/projects/Created/features/first');
+  await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'First'`);
+  const edited = '<!-- slipway -->\nEdited\n<!-- /slipway -->\n';
+  write('Created-first/CLAUDE.md', edited);
+  write('Created-first/.claude/agents/slipway-reviewer.md', 'Edited\n');
+  write('Created-my-new-feature/CLAUDE.md', edited);
+  write('Example-new-feature/CLAUDE.md', edited);
+  const features = ['Created-first', 'Created-my-new-feature'];
+  // Committed, so the restore does not skip them as uncommitted changes.
+  for (const w of features) {
+    git('-C', w, 'add', '-A');
+    git('-C', w, 'commit', '-q', '--allow-empty', '-m', 'Edits');
   }
-  assert.equal(existsSync(join(repos, 'Example/CLAUDE.md')), false);
-  const config = JSON.parse(readFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), 'utf8'));
-  assert.equal(config.instructions, '## Custom\n');
+  const heads = Object.fromEntries(['Created', ...features].map(w => [w, git('-C', w, 'rev-parse', 'HEAD').trim()]));
+  await run(`document.getElementById('preferences').click()`);
+  await until(`return document.getElementById('restore-workflow')`);
+  assert.equal(await run(`return document.getElementById('restore-workflow').textContent`), 'Restore agent workflow settings in Created');
+  await run(`document.getElementById('restore-workflow').click()`);
+  assert.equal(await until(`return document.querySelector('#create [role=status]').textContent`), 'Restored and committed in 2 features');
+  assert.equal(await run(`return document.querySelector('#create .form-error').hidden`), true);
+  const agents = join(import.meta.dirname, '../../.claude/agents');
+  for (const worktree of features) {
+    const text = readFileSync(join(repos, worktree, 'CLAUDE.md'), 'utf8');
+    assert.match(text, /<!-- slipway -->\n## Backlog/, worktree);
+    assert.match(text, /<!-- \/slipway -->\n/, worktree);
+    assert.doesNotMatch(text, /Edited/, worktree);
+    for (const name of ['slipway-developer.md', 'slipway-reviewer.md', 'slipway-copywriter.md', 'slipway-designer.md', 'slipway-security.md']) {
+      assert.equal(readFileSync(join(repos, worktree, '.claude/agents', name), 'utf8'), readFileSync(join(agents, name), 'utf8'), `${worktree} ${name}`);
+    }
+    assert.equal(git('-C', worktree, 'log', '-1', '--format=%s').trim(), 'Restore Slipway agent workflow', worktree);
+    assert.equal(git('-C', worktree, 'rev-parse', 'HEAD^').trim(), heads[worktree], worktree);
+    assert.equal(git('-C', worktree, 'status', '--porcelain', '--', 'CLAUDE.md', '.claude/agents'), '', worktree);
+  }
+  assert.equal(readFileSync(join(repos, 'Example-new-feature/CLAUDE.md'), 'utf8'), edited);
+  assert.equal(git('-C', 'Created', 'rev-parse', 'HEAD').trim(), heads.Created);
+  assert.equal(existsSync(join(repos, 'Created/CLAUDE.md')) || existsSync(join(repos, 'Created/.claude')), false);
+  assert.equal(await run(`return document.getElementById('create').open`), true);
+  // A locked index fails one feature's commit: the other still counts as restored.
+  const lock = git('-C', 'Created-my-new-feature', 'rev-parse', '--path-format=absolute', '--git-path', 'index.lock').trim();
+  writeFileSync(lock, '');
+  try {
+    await run(`document.getElementById('restore-workflow').click()`);
+    const error = await until(`const e = document.querySelector('#create .form-error'); return !e.hidden && e.textContent`);
+    assert.match(error, /^Restored and committed in 1 feature\. Could not restore or commit in these features:\nmy-new-feature: restored, but not committed: /);
+    assert.equal(await run(`return document.querySelector('#create [role=status]').textContent`), '');
+  } finally {
+    rmSync(lock);
+  }
+  await run(`document.getElementById('create').close()`);
+  // A project without open features.
+  await navigate('#/projects/Other');
+  await until(`return document.getElementById('project-select').value === 'Other'`);
+  await run(`document.getElementById('preferences').click()`);
+  await until(`return document.getElementById('restore-workflow')?.textContent === 'Restore agent workflow settings in Other'`);
+  await run(`document.getElementById('restore-workflow').click()`);
+  assert.equal(await until(`return document.querySelector('#create [role=status]').textContent`), 'No open features to restore');
+  await run(`document.getElementById('create').close()`);
+  await navigate('#/projects/Created/features/first');
+  await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'First'`);
 });
 
 test('Phone shows a pairing QR code and URL, and a new one on each open', async () => {
@@ -726,7 +764,8 @@ test('Remove deletes the worktree and branch with their changes, merges nothing 
   assert.equal(git('-C', 'Created', 'rev-parse', 'HEAD').trim(), old);
   assert.deepEqual(await sidebarFeatures(), ['My new Feature!']);
   await sidebarTab('Archive');
-  await until(`return location.hash.startsWith('#/projects/Created/archive')`);
+  // The hash changes before the archive list renders.
+  await until(`return location.hash.startsWith('#/projects/Created/archive') && document.querySelector('.board-view.single')`);
   assert.deepEqual(await sidebarFeatures(), ['First', 'A older']);
   await untilConfig(c => c.views?.Created?.feature === 'my-new-feature');
 });
@@ -758,13 +797,12 @@ const screen = () => run(`return [...document.querySelectorAll('.terminal .xterm
 const untilScreen = (line, count = 1) => until(`return [...document.querySelectorAll('.terminal .xterm-rows > div')]
   .filter(r => r.textContent.trimEnd() === arguments[0]).length === arguments[1]`, line, count);
 
-test('Ctrl+, opens Preferences on General', async () => {
+test('Ctrl+, opens Preferences', async () => {
   await navigate('#/projects/Example/features/new-feature');
   await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'New feature'`);
   await run(`document.getElementById('project-select').focus()`);
   await type([CTRL, ',']);
   await until(`return document.getElementById('create').open && document.querySelector('#create .preferences')`);
-  assert.equal(await run(`return document.getElementById('prefs-general').getAttribute('aria-pressed')`), 'true');
   assert.equal(await run(`return document.getElementById('terminal-command').value`), '');
   await run(`document.getElementById('create').close()`);
 });
