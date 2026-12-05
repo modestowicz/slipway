@@ -678,7 +678,7 @@ test('Merge of a worktree with uncommitted changes shows the error and keeps the
 });
 
 test('Merge merges into main, removes the worktree and opens the archive', async () => {
-  // Merged before, and listed first: the merge must still land on the feature it merged.
+  // An uncommitted archive folder, listed after the merged feature (newest first, undated last): the merge must still land on the feature it merged.
   write('Created/backlog/a-older/meta.md', 'Older');
   git('-C', 'Created-first', 'add', '-A');
   git('-C', 'Created-first', 'commit', '-q', '-m', 'Work');
@@ -692,7 +692,7 @@ test('Merge merges into main, removes the worktree and opens the archive', async
   await confirmMerge();
   await until(`return location.hash === '#/projects/Created/archive/first' && document.querySelector('.board-view.single')`);
   assert.equal(await run(`return document.getElementById('create').open`), false);
-  assert.deepEqual(await sidebarFeatures(), ['A older', 'First']);
+  assert.deepEqual(await sidebarFeatures(), ['First', 'A older']);
   assert.ok(!existsSync(join(repos, 'Created-first')));
   // One squashed commit named after the feature, not the worktree's commit.
   assert.equal(git('-C', 'Created', 'log', '-1', '--format=%s').trim(), 'First');
@@ -727,7 +727,7 @@ test('Remove deletes the worktree and branch with their changes, merges nothing 
   assert.deepEqual(await sidebarFeatures(), ['My new Feature!']);
   await sidebarTab('Archive');
   await until(`return location.hash.startsWith('#/projects/Created/archive')`);
-  assert.deepEqual(await sidebarFeatures(), ['A older', 'First']);
+  assert.deepEqual(await sidebarFeatures(), ['First', 'A older']);
   await untilConfig(c => c.views?.Created?.feature === 'my-new-feature');
 });
 

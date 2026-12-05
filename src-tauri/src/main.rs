@@ -394,7 +394,12 @@ fn set_feature_description(app: AppHandle, project: String, feature: String, des
 
 #[tauri::command(async)]
 fn get_archive(app: AppHandle, project: String) -> Result<Value, String> {
-    let mut archive = serde_json::to_value(self::project(&app, &project)?.archive).unwrap();
+    let mut project = self::project(&app, &project)?;
+    match slipway_core::archive_dates(&project.path) {
+        Ok(dates) => slipway_core::sort_archive(&mut project.archive, &dates),
+        Err(e) => eprintln!("dating the archive: {e}"),
+    }
+    let mut archive = serde_json::to_value(project.archive).unwrap();
     // Merged features are done as a whole: their phase statuses are not shown.
     for feature in archive.as_array_mut().unwrap() {
         for phase in feature["phases"].as_array_mut().unwrap() {

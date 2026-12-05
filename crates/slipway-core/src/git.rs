@@ -1,8 +1,9 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{Status, add_agents, add_instructions, meta_text, scan_project, valid_name, write_atomic};
+use crate::{Feature, Status, add_agents, add_instructions, meta_text, scan_project, valid_name, write_atomic};
 
 /// The `git` binary. An app started from Finder, the Dock or the Start menu does not get the shell's `PATH`,
 /// so the usual install folders are tried after it.
@@ -37,6 +38,27 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
         return Err(if err.is_empty() { format!("git {} failed", args.join(" ")) } else { err.join("\n") });
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// The time (Unix seconds) of the latest commit that touched each `backlog/<feature>/` folder in the main worktree `root`.
+pub fn archive_dates(root: &Path) -> Result<HashMap<String, u64>, String> {
+    let log = git(root, &["-c", "core.quotePath=false", "log", "--format=@%ct", "--name-only", "--", "backlog"])?;
+    let mut dates = HashMap::new();
+    let mut time = 0;
+    for line in log.lines() {
+        if let Some(t) = line.strip_prefix('@') {
+            time = t.parse().unwrap_or(0);
+        } else if let Some((feature, _)) = line.strip_prefix("backlog/").and_then(|rest| rest.split_once('/')) {
+            let date = dates.entry(feature.to_string()).or_insert(0);
+            *date = time.max(*date);
+        }
+    }
+    Ok(dates)
+}
+
+/// Newest date first, features without a date after them, ties by name.
+pub fn sort_archive(archive: &mut [Feature], dates: &HashMap<String, u64>) {
+    archive.sort_by(|a, b| dates.get(&b.name).cmp(&dates.get(&a.name)).then_with(|| a.name.cmp(&b.name)));
 }
 
 /// `git init -b main <repos>/<name>`, `backlog/meta.md` and the empty initial commit.

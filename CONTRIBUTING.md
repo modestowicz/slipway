@@ -153,7 +153,7 @@ The Archive tab saves only the project. A feature's saved feature, phase and exp
 
 ### URL routes
 
-`#/projects/<name>/features/<name>` and `#/projects/<name>/archive/<name>`. `#/projects/<name>` selects the last open feature shown in the project (the first one if there is none), `#/projects/<name>/archive` the first merged one.
+`#/projects/<name>/features/<name>` and `#/projects/<name>/archive/<name>`. `#/projects/<name>` selects the last open feature shown in the project (the first one if there is none), `#/projects/<name>/archive` the first merged one (the newest).
 
 ### Commands
 
@@ -177,7 +177,7 @@ Callable from the devtools console with `window.__TAURI__.core.invoke(name, args
 | `create_feature` | `project, name, title, description` | path of the new worktree, with `# <title>` in `meta.md`, the `CLAUDE.md` instructions and the missing `.claude/agents/` files; error if the folder or branch exists, the title is empty, over 100 characters or not one line, or the description is empty |
 | `get_feature` | `project, feature` | open feature with `title`, `open_phase?` (the saved open phase's file), `description_expanded?` (true when its description was left expanded) and `phases: [{file, name, description, status, updated_at, error?}]` in order |
 | `set_feature_description` | `project, feature, description` | rewrites the open feature's `meta.md`, keeping its title heading, and adds the `CLAUDE.md` instructions and `.claude/agents/` files if missing; error if the description is empty |
-| `get_archive` | `project` | merged features with `title` and `phases` in order, without `status` |
+| `get_archive` | `project` | merged features with `title` and `phases` in order, without `status`, sorted by the latest commit date of `backlog/<feature>/`, newest first (undated last, ties by name) |
 | `get_instructions` | | the `CLAUDE.md` instructions text, without the markers |
 | `set_instructions` | `text, apply` | saves the text for new features; with `apply`, replaces the block and adds the missing `.claude/agents/` files in every open feature of every project. `{updated, errors}`: the number of features updated and `"<project>/<feature>: <error>"` for each failure; error if the text is empty or contains a marker |
 | `merge_feature` | `project, feature` | squashes the open feature into one commit on `main` named after its title, kills its terminal, removes its worktree and deletes its branch; error with git's message, or `merged, but the worktree was not removed: ...` / `merged, but the branch was not deleted: ...`, after which the feature is in the Archive and the rest is cleaned up by hand |

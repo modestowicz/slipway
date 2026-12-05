@@ -4,7 +4,7 @@ use std::process::Command;
 use std::sync::Once;
 
 use common::Repos;
-use slipway_core::{create_feature, create_project, find_git, merge_feature, remove_feature, scan_project};
+use slipway_core::{archive_dates, create_feature, create_project, find_git, merge_feature, remove_feature, scan_project, sort_archive};
 
 /// The create operations run git with the process environment, so the test identity is set there.
 fn git_env() {
@@ -298,4 +298,50 @@ fn a_failed_commit_leaves_main_clean_on_its_old_commit() {
     assert_eq!(git_out(&main, &["rev-parse", "HEAD"]), head);
     assert_eq!(git_out(&main, &["status", "--porcelain"]), "?? backlog/");
     assert!(r.path().join("Example-f").exists());
+}
+
+/// Commits `rel` (relative to `main`) with the committer date `time` (Unix seconds).
+fn commit_at(main: &std::path::Path, rel: &str, time: u64) {
+    std::fs::create_dir_all(main.join(rel).parent().unwrap()).unwrap();
+    std::fs::write(main.join(rel), format!("# {time}\n")).unwrap();
+    git_out(main, &["add", rel]);
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(main)
+        .args(["commit", "-q", "-m", rel])
+        .env("GIT_COMMITTER_DATE", format!("@{time} +0000"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn sorts_the_archive_by_last_commit() {
+    git_env();
+    let r = Repos::new();
+    let main = create_project(r.path(), "Example", "Example app").unwrap();
+    assert!(archive_dates(&main).unwrap().is_empty());
+    commit_at(&main, "backlog/a/meta.md", 1000);
+    commit_at(&main, "backlog/c/meta.md", 2000);
+    commit_at(&main, "backlog/b/meta.md", 3000);
+    commit_at(&main, "backlog/meta.md", 3500);
+    // A later commit to the oldest feature moves it to the top.
+    commit_at(&main, "backlog/a/10-x.md", 4000);
+    r.write("Example/backlog/u/meta.md", "# U\n");
+
+    let dates = archive_dates(&main).unwrap();
+    assert_eq!(dates.len(), 3);
+    assert_eq!((dates["a"], dates["b"], dates["c"]), (4000, 3000, 2000));
+    let mut archive = scan_project(r.path(), "Example").unwrap().unwrap().archive;
+    sort_archive(&mut archive, &dates);
+    let names: Vec<&str> = archive.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["a", "b", "c", "u"]);
+}
+
+#[test]
+fn archive_dates_without_commits() {
+    git_env();
+    let r = Repos::new();
+    r.git(&["init", "-q", "-b", "main", "Empty"]);
+    assert!(archive_dates(&r.path().join("Empty")).is_err());
 }

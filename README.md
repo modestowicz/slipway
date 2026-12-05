@@ -87,7 +87,7 @@ Click **Preferences** in the sidebar, or press Cmd+, on macOS and Ctrl+, elsewhe
 The sidebar has two tabs:
 
 - **Backlog**: the **New feature** button and the open features, with their worktree paths. A dot shows each feature's status: blocked if the feature or any phase is invalid or any phase is blocked, else in progress if any phase is, done if all are, else to do.
-- **Archive**: the merged features, with their phase counts.
+- **Archive**: the merged features, with their phase counts, newest first: by the latest commit to their `backlog/<feature>/` folder on `main`.
 
 ### Feature board
 
