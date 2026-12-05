@@ -717,6 +717,7 @@ test('Remove deletes the worktree and branch with their changes, merges nothing 
   assert.equal(await run(`return document.querySelector('#create p').textContent`),
     'Delete the worktree and the branch doomed of Doomed? Uncommitted changes and commits not merged into main are lost.');
   assert.equal(await run(`return document.querySelector('#create button[type=submit]').className`), 'primary danger');
+  assert.equal(await run(`return getComputedStyle(document.querySelector('#create button.primary.danger')).color`), 'rgb(255, 255, 255)');
   await run(`document.querySelector('#create button[type=submit]').click()`);
   // The project's backlog, which selects the next open feature.
   await until(`return !document.getElementById('create').open && location.hash === '#/projects/Created/features/my-new-feature'`);
