@@ -237,7 +237,7 @@ main { flex: 1; min-width: 0; }
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-.feature-head .markdown { max-width: 900px; margin-top: 12px; font-size: 15px; color: var(--muted); }
+.feature-head .markdown { margin-top: 12px; font-size: 15px; color: var(--muted); }
 .feature-head .markdown.collapsed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .description-toggle {
   display: inline-flex;
@@ -366,8 +366,6 @@ main { flex: 1; min-width: 0; }
 /* Phase details: the panel grows from its column (--at) to the full width, and its edges push the other columns out.
    A column step is (board width + 20px gap) / --cols of the panel, 100% + 20px of a column. */
 .board-view { display: grid; overflow: hidden; }
-/* A merged feature's one Done column would otherwise span the whole main area. */
-.board-view.single { max-width: 900px; }
 .board-view > * { grid-area: 1 / 1; }
 .board-view .column { transition: transform 0.3s ease; }
 .board-view.open .column { transform: translateX(calc(var(--shift) * (100% + 20px))); }
@@ -400,7 +398,7 @@ main { flex: 1; min-width: 0; }
 .detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 12px 0 0 42px; color: var(--muted); }
 .detail-meta .status { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 600; }
 .detail-meta .status::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--status); }
-.detail .form-error, .detail .description, .detail .muted { max-width: 900px; margin: 16px 0 0 42px; }
+.detail .form-error, .detail .description, .detail .muted { margin: 16px 0 0 42px; }
 .detail .muted { color: var(--muted); }
 
 /* --- Create form --- */

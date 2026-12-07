@@ -57,7 +57,7 @@ write('Example-new-feature/backlog/new-feature/40-bad.md', phase('weird', 'Bad')
 feature('Example', 'broken', '');
 write('Example/backlog/old-feature/meta.md', 'Old feature');
 write('Example/backlog/old-feature/20-second.md', phase('todo', 'Second'));
-write('Example/backlog/old-feature/10-first.md', phase('done', 'First'));
+write('Example/backlog/old-feature/10-first.md', phase('done', 'First', 'First step'));
 project('Other', '');
 mkdirSync(join(repos, 'not-a-project'));
 
@@ -448,6 +448,28 @@ test('an archived phase opens its details with status Done', async () => {
   assert.equal(await run(`return document.querySelector('.detail .status').textContent`), 'Done');
   await run(`document.querySelector('.back').click()`);
   await until(`return !document.querySelector('.board-view.open')`);
+});
+
+test('in a wide window, the description, the archive board and the phase details fill the main area', async () => {
+  // Right edge of an element, and of its parent's content box.
+  const edges = sel => run(`const el = document.querySelector(arguments[0]), box = el.closest(arguments[1]);
+    return [Math.round(el.getBoundingClientRect().right), Math.round(box.getBoundingClientRect().right - parseFloat(getComputedStyle(box).paddingRight) - parseFloat(getComputedStyle(box).borderRightWidth))]`, ...sel);
+  await wd('POST', `/session/${session}/window/rect`, { width: 1600, height: 900 });
+  try {
+    await until('return innerWidth >= 1500');
+    for (const sel of ['.feature-head .markdown', '.board-view']) {
+      const [right, content] = await edges([sel, '#content']);
+      assert.equal(right, content, sel);
+    }
+    await run(`document.querySelector('.card').click()`);
+    await until(`return document.querySelector('.board-view.open .detail .description')`);
+    const [right, detail] = await edges(['.detail .description', '.detail']);
+    assert.equal(right, detail);
+  } finally {
+    await run(`document.querySelector('.board-view.open .back')?.click()`);
+    await wd('POST', `/session/${session}/window/rect`, { width: 1200, height: 800 });
+  }
+  await until(`return !document.querySelector('.board-view.open') && innerWidth < 1500`);
 });
 
 test('an unknown archived feature falls back to the first one, and Backlog goes back to the open features', async () => {
