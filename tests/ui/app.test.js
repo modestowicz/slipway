@@ -605,6 +605,7 @@ test('Preferences restores the agent workflow in the open features of the projec
   await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'First'`);
   const edited = '<!-- slipway -->\nEdited\n<!-- /slipway -->\n';
   write('Created-first/CLAUDE.md', edited);
+  // An agent file from an older Slipway is left alone.
   write('Created-first/.claude/agents/slipway-reviewer.md', 'Edited\n');
   write('Created-my-new-feature/CLAUDE.md', edited);
   write('Example-new-feature/CLAUDE.md', edited);
@@ -621,19 +622,17 @@ test('Preferences restores the agent workflow in the open features of the projec
   await run(`document.getElementById('restore-workflow').click()`);
   assert.equal(await until(`return document.querySelector('#create [role=status]').textContent`), 'Restored and committed in 2 features');
   assert.equal(await run(`return document.querySelector('#create .form-error').hidden`), true);
-  const agents = join(import.meta.dirname, '../../.claude/agents');
   for (const worktree of features) {
     const text = readFileSync(join(repos, worktree, 'CLAUDE.md'), 'utf8');
     assert.match(text, /<!-- slipway -->\n## Backlog/, worktree);
     assert.match(text, /<!-- \/slipway -->\n/, worktree);
     assert.doesNotMatch(text, /Edited/, worktree);
-    for (const name of ['slipway-developer.md', 'slipway-reviewer.md', 'slipway-copywriter.md', 'slipway-designer.md', 'slipway-security.md']) {
-      assert.equal(readFileSync(join(repos, worktree, '.claude/agents', name), 'utf8'), readFileSync(join(agents, name), 'utf8'), `${worktree} ${name}`);
-    }
+    assert.equal(git('-C', worktree, 'show', '--name-only', '--format=', 'HEAD').trim(), 'CLAUDE.md', worktree);
     assert.equal(git('-C', worktree, 'log', '-1', '--format=%s').trim(), 'Restore Slipway agent workflow', worktree);
     assert.equal(git('-C', worktree, 'rev-parse', 'HEAD^').trim(), heads[worktree], worktree);
-    assert.equal(git('-C', worktree, 'status', '--porcelain', '--', 'CLAUDE.md', '.claude/agents'), '', worktree);
+    assert.equal(git('-C', worktree, 'status', '--porcelain', '--', 'CLAUDE.md'), '', worktree);
   }
+  assert.equal(readFileSync(join(repos, 'Created-first/.claude/agents/slipway-reviewer.md'), 'utf8'), 'Edited\n');
   assert.equal(readFileSync(join(repos, 'Example-new-feature/CLAUDE.md'), 'utf8'), edited);
   assert.equal(git('-C', 'Created', 'rev-parse', 'HEAD').trim(), heads.Created);
   assert.equal(existsSync(join(repos, 'Created/CLAUDE.md')) || existsSync(join(repos, 'Created/.claude')), false);

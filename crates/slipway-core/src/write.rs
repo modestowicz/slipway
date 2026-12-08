@@ -44,35 +44,17 @@ pub const INSTRUCTIONS: &str = "## Backlog
 
 - Keep `meta.md` non-empty, with its heading, and keep each phase in this format: the Slipway app shows invalid files with an error.
 
-### Agents
-
-This session is the orchestrator: only it plans, edits the backlog, commits, talks to the user and runs subagents. Subagents cannot run subagents and never ask the user. The agents are in `.claude/agents/`:
-
-- `slipway-developer` implements one phase and answers its review. Input: the phase file path, plus answers, context or the reviewer's table. Output: status, changed files, tests, notes, and a `Where | What | Verdict | Why` table for a review.
-- `slipway-reviewer` reviews one diff. Input: the command that prints it and the phase file path. Output: a `Where | What | Why` table.
-- `slipway-copywriter` writes and translates user-facing text. Input: a brief. Output: the texts.
-- `slipway-designer` draws 3 SVG proposals. Input: the criteria and an output folder. Output: the file paths.
-- `slipway-security` checks the feature's diff for harm to the host machine. Input: the diff command. Output: a `Where | Risk | Why` table.
-
-A subagent reading this: skip this `## Backlog` section and follow your own instructions.
-
-Keep context small, yours and the subagents':
-
-- Give a subagent only its input: paths, not file contents or conversation history.
-- Resume a subagent (`SendMessage` with its ID) when its context helps the next step: the developer for answers and fixes in its phase, the designer for the next round. Start a new developer and reviewer for each phase.
-- Answer subagent questions yourself from the plan and the code. Only a decision about the plan itself goes to the user: block the phase for it.
-- Use the caveman and ponytail skills when they are installed.
+A review agent reading this: skip this `## Backlog` section.
 
 ### Planning
 
 When asked to create a plan, write it in the backlog:
 
 - `meta.md`: keep the `# Name` heading and the feature description already in it unchanged, as reference. Add only the decisions made while planning and the questions the user must answer before implementation starts, if any.
-- Phase files: one per phase, each small enough for one developer run. A phase holds all the developer needs, so it does not explore: the goal, the files and functions to change, the steps and the tests to run.
-- A phase that needs new user-facing text gets a `## Copy` section with the brief; one that needs an icon or image gets a `## Design` section with the criteria and the target path.
-- The last phase is the security check, numbered above all others (for example `90-security.md`), with the description: Run `slipway-security` on `git diff main...HEAD`. Number phases added later below it.
+- Phase files: one per phase, with all of its implementation details.
+- The last phase is the security check, numbered above all others (for example `90-security.md`). Number phases added later below it.
 
-For broad code searches while planning, use the built-in Explore agent. Ask the user only about the plan's decisions. Commit `meta.md` and the phase files when the plan is written and all questions answered.
+Commit `meta.md` and the phase files when the plan is written and all questions answered.
 
 ### Implementing
 
@@ -81,19 +63,18 @@ When asked to start implementation, implement the phases that are not `done`, in
 Implement every phase with these steps, also one you are asked to implement directly:
 
 1. Set its status to `inprogress`.
-2. `## Copy`: run `slipway-copywriter` with the brief, check the texts and add them to the section. `## Design`: run `slipway-designer` with the criteria and `backlog/<feature>/design/` as the folder. Look at the proposals (convert them to PNG to view them, if a converter such as `rsvg-convert` is installed). Pick one, or resume the designer with updated criteria, for at most 3 rounds. Copy the chosen file to the target path, delete `design/`, and note the choice in the section.
-3. Run `slipway-developer` with the phase file path. Answer its questions by resuming it.
-4. When it is done, stage all changes (`git add -A`) and run `slipway-reviewer` with `git diff --cached -- . ':!backlog'` and the phase file path.
-5. Unless the reviewer reports `No findings.`, resume the developer with the reviewer's table. It alone confirms or rejects each finding, fixes the confirmed ones, and replies with a `Where | What | Verdict | Why` table (`fixed` or `rejected`, with what was changed or the grounds). Do not check its verdicts and do not run another review.
-6. Document the result in the phase file under `## Result`, from the developer's report. Add a `## Review` table: the developer's table, copied unchanged:
+2. Implement it and run its tests.
+3. Document the result in the phase file, under `## Result`.
+4. If there is established way of reviewing code changes, follow it to review the part implemented in current phase.
+5. If the review was done, document the result in the phase file, under `## Result`, fixes included. Add a `## Review` table, one row per item, or one `No findings.` row:
 
-   | Where | What | Verdict | Why |
-   |---|---|---|---|
-   | `path:line` | What was reported | fixed or rejected | What was changed, or the grounds |
+   | Reported | Fixed |
+   |---|---|
+   | What was reported | Yes, or No: why |
 
-7. Set its status to `done`, stage all changes (`git add -A`) and commit them.
+6. Set its status to `done` and commit the phase's changes with it.
 
-In the security phase, steps 2 to 5 are: run `slipway-security` with `git diff main...HEAD`, verify each finding, and add each confirmed one to `meta.md` as a line starting with `WARNING:`. Document the findings and your verdicts under `## Result`. When all phases are `done` and the plan has no security phase, run this check before you finish.
+In the security phase, instead of steps 2 to 5 do the following: check all changes in this worktree against `main` (`git diff main...HEAD`) for packages or code that could do harm when run on the host machine, outside a container: new dependencies, install or build scripts, network access, file access outside the project. Add each finding to `meta.md` as a line starting with `WARNING:`.
 
 To block a phase (a problem you cannot fix, or a decision only the user can make): set its status to `blocked`, document the reason in the phase file under `## Blocked`, and stop implementation.
 ";
@@ -104,7 +85,10 @@ fn block() -> String {
 
 /// The first `marker` at the start of a line, so a mention of it in prose or a code span does not count.
 fn find(haystack: &[u8], marker: &str) -> Option<usize> {
-    haystack.windows(marker.len()).enumerate().position(|(i, w)| w == marker.as_bytes() && (i == 0 || haystack[i - 1] == b'\n'))
+    haystack
+        .windows(marker.len())
+        .enumerate()
+        .position(|(i, w)| w == marker.as_bytes() && (i == 0 || haystack[i - 1] == b'\n'))
 }
 
 fn read_claude_md(worktree: &Path) -> Result<(PathBuf, Vec<u8>), String> {
@@ -115,21 +99,15 @@ fn read_claude_md(worktree: &Path) -> Result<(PathBuf, Vec<u8>), String> {
     }
 }
 
-/// The file to write for `path`, a file in `worktree`: a symlink's target, or `path` in its parent's real folder,
-/// so a symlinked parent such as `.claude/agents` is followed too. Refuses a broken link and a real path outside
-/// the worktree, so Slipway never writes outside it through a link.
+/// The file to write for `path`, `CLAUDE.md` in `worktree`: a symlink's target, or `path` itself. Refuses a broken
+/// link and a target outside the worktree, so Slipway never writes outside it through a link.
 fn real_path(worktree: &Path, path: &Path) -> Result<PathBuf, String> {
+    if !fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Ok(path.to_path_buf());
+    }
     let rel = path.strip_prefix(worktree).unwrap_or(path).display();
+    let real = fs::canonicalize(path).map_err(|_| format!("{rel}: broken link, not restored"))?;
     let root = fs::canonicalize(worktree).map_err(|e| format!("{}: {e}", worktree.display()))?;
-    let real = match fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_symlink() => fs::canonicalize(path).map_err(|_| format!("{rel}: broken link, not restored"))?,
-        Ok(_) => fs::canonicalize(path).map_err(|e| format!("{rel}: {e}"))?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else { return Err(format!("{rel}: no file name")) };
-            fs::canonicalize(parent).map_err(|e| format!("{rel}: {e}"))?.join(name)
-        }
-        Err(e) => return Err(format!("{rel}: {e}")),
-    };
     if !real.starts_with(&root) {
         return Err(format!("{rel}: points outside the worktree, not restored"));
     }
@@ -181,59 +159,4 @@ pub fn replace_instructions(worktree: &Path) -> Result<(), String> {
     // Written to the link's target, so a symlinked `CLAUDE.md` stays a link.
     let target = real_path(worktree, &path)?;
     write_atomic(&target, &new).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-/// The subagent files Slipway adds to `.claude/agents/`: file name and content. The repo's own agents are the defaults.
-pub const AGENTS: [(&str, &str); 5] = [
-    ("slipway-developer.md", include_str!("../../../.claude/agents/slipway-developer.md")),
-    ("slipway-reviewer.md", include_str!("../../../.claude/agents/slipway-reviewer.md")),
-    ("slipway-copywriter.md", include_str!("../../../.claude/agents/slipway-copywriter.md")),
-    ("slipway-designer.md", include_str!("../../../.claude/agents/slipway-designer.md")),
-    ("slipway-security.md", include_str!("../../../.claude/agents/slipway-security.md")),
-];
-
-/// Writes each of `AGENTS` missing from `.claude/agents/` in `worktree`. Never replaces a file, a symlink included.
-/// A symlinked folder is followed only when its real path is inside the worktree.
-pub fn add_agents(worktree: &Path) -> Result<(), String> {
-    let dir = worktree.join(".claude").join("agents");
-    // Checked before and after creating the folder, so a linked `.claude` or `agents` gets nothing created in it.
-    real_path(worktree, &worktree.join(".claude"))?;
-    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    real_path(worktree, &dir)?;
-    for (name, content) in AGENTS {
-        let path = dir.join(name);
-        let mut file = match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            r => r.map_err(|e| format!("{}: {e}", path.display()))?,
-        };
-        // A partial file would be kept by the next call, so it is removed.
-        if let Err(e) = file.write_all(content.as_bytes()) {
-            let _ = fs::remove_file(&path);
-            return Err(format!("{}: {e}", path.display()));
-        }
-    }
-    Ok(())
-}
-
-/// Restores the default `AGENTS` in `.claude/agents/` in `worktree`, replacing edited ones. Other files in the folder
-/// are left alone, and a file that already holds its default is not written. A symlinked file or folder is followed
-/// only when its real path is inside the worktree. Tries every file, then returns their errors joined with `; `.
-pub fn replace_agents(worktree: &Path) -> Result<(), String> {
-    let dir = worktree.join(".claude").join("agents");
-    // A linked `.claude` must not get an `agents` folder created in it; each file below checks `agents` itself.
-    real_path(worktree, &worktree.join(".claude"))?;
-    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut errors = Vec::new();
-    for (name, content) in AGENTS {
-        let path = dir.join(name);
-        let result = match fs::read(&path) {
-            Ok(old) if old == content.as_bytes() => continue,
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(format!("{}: {e}", path.display())),
-            // Written to the link's target, so a symlinked file stays a link.
-            _ => real_path(worktree, &path)
-                .and_then(|target| write_atomic(&target, content.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))),
-        };
-        errors.extend(result.err());
-    }
-    if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
 }

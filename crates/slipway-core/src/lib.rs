@@ -10,7 +10,7 @@ pub use git::{archive_dates, create_feature, create_project, find_git, merge_fea
 pub use phase::{Phase, Status, parse_phase, sort_phases};
 pub use scan::{Feature, Project, parse_meta, scan, scan_project, title_from_name};
 pub use watch::{Watcher, watch};
-pub use write::{AGENTS, INSTRUCTIONS, add_agents, add_instructions, meta_text, replace_agents, replace_instructions, write_atomic};
+pub use write::{INSTRUCTIONS, add_instructions, meta_text, replace_instructions, write_atomic};
 
 /// A project or feature name that is a valid folder and branch name on every platform.
 pub fn valid_name(name: &str) -> bool {

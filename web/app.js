@@ -324,7 +324,7 @@ async function openPreferences() {
   const restoreStatus = h('p', { class: 'hint', role: 'status' });
   const restore = project && h('button', { type: 'button', id: 'restore-workflow', onclick: restoreWorkflow }, `Restore agent workflow settings in ${project}`);
   const restoreField = restore && h('div', { class: 'field' }, restore,
-    h('small', { class: 'hint' }, 'Replaces edited CLAUDE.md blocks and slipway-* agent files with the defaults and commits them in each feature'),
+    h('small', { class: 'hint' }, 'Replaces an edited CLAUDE.md block with the default and commits it in each feature'),
     restoreStatus);
   async function restoreWorkflow() {
     error.hidden = true;

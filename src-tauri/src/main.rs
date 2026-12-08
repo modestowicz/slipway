@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use slipway_core::{
-    Feature, Project, Watcher, add_agents, add_instructions, meta_text, scan, scan_project, valid_name, write_atomic,
+    Feature, Project, Watcher, add_instructions, meta_text, scan, scan_project, valid_name, write_atomic,
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, RunEvent};
@@ -378,8 +378,8 @@ fn set_feature_description(app: AppHandle, project: String, feature: String, des
     write_atomic(&path.join("backlog").join(&feature).join("meta.md"), meta_text(&f.title, &description).as_bytes())
         .map_err(|e| e.to_string())?;
     // The description is saved by now, so a failure here must not report the save as failed.
-    if let Err(e) = add_instructions(&path).and_then(|_| add_agents(&path)) {
-        eprintln!("adding instructions and agents: {e}");
+    if let Err(e) = add_instructions(&path) {
+        eprintln!("adding instructions: {e}");
     }
     Ok(())
 }
@@ -421,7 +421,7 @@ fn create_feature(app: AppHandle, project: String, name: String, title: String, 
     slipway_core::create_feature(&repo_dir(&app)?, &project, &name, &title, &description)
 }
 
-/// Restores the default `CLAUDE.md` block and agent files in every open feature of the project, and commits them.
+/// Restores the default `CLAUDE.md` block in every open feature of the project, and commits it.
 #[tauri::command(async)]
 fn restore_workflow(app: AppHandle, project: String) -> Result<Value, String> {
     let (mut restored, mut errors) = (0, Vec::new());
