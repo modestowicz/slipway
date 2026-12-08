@@ -47,8 +47,9 @@ fn creates_a_project_and_a_feature() {
     assert_eq!(root, r.path().join("Example"));
     assert_eq!(git_out(&root, &["log", "--format=%s"]), "Initialize Example");
     assert_eq!(git_out(&root, &["branch", "--show-current"]), "main");
-    // The initial commit is empty: backlog files go in with the code.
-    assert_eq!(git_out(&root, &["status", "--porcelain"]), "?? backlog/");
+    // The first commit holds the project file, so a clone has it.
+    assert_eq!(git_out(&root, &["ls-files"]), "backlog/meta.md");
+    assert_eq!(git_out(&root, &["status", "--porcelain"]), "");
 
     let worktree = create_feature(r.path(), "Example", "new-feature", "New Feature", "Plan").unwrap();
     assert_eq!(worktree, r.path().join("Example-new-feature"));
@@ -78,7 +79,7 @@ fn refuses_conflicts_and_bad_input() {
     r.git(&["-C", "Example", "branch", "b", "main"]);
 
     let err = |res: Result<_, String>| res.unwrap_err();
-    assert!(err(create_project(r.path(), "Example", "")).contains("folder exists"));
+    assert!(err(create_project(r.path(), "Example", "")).contains("project exists"));
     assert!(err(create_project(r.path(), "a/b", "")).contains("invalid project name"));
     assert!(err(create_feature(r.path(), "Example", "a", "T", "A")).contains("folder exists"));
     assert!(err(create_feature(r.path(), "Example", "taken", "T", "T")).contains("folder exists"));
@@ -96,6 +97,153 @@ fn refuses_conflicts_and_bad_input() {
     let long = "ä".repeat(100);
     let wt = create_feature(r.path(), "Example", "d", &long, "D\n").unwrap();
     assert_eq!(std::fs::read_to_string(wt.join("backlog/d/meta.md")).unwrap(), format!("# {long}\n\nD"));
+}
+
+/// `<repos>/<name>`: a git repo on `main` with `app.txt` committed.
+fn existing_repo(r: &Repos, name: &str) -> std::path::PathBuf {
+    r.git(&["init", "-q", "-b", "main", name]);
+    r.write(&format!("{name}/app.txt"), "app");
+    r.git(&["-C", name, "add", "app.txt"]);
+    r.git(&["-C", name, "commit", "-q", "-m", "App"]);
+    r.path().join(name)
+}
+
+#[test]
+fn adopts_a_clean_git_repo_on_main() {
+    git_env();
+    let r = Repos::new();
+    let root = existing_repo(&r, "Existing");
+    r.write("Existing/.gitignore", "build/\n");
+    r.git(&["-C", "Existing", "add", ".gitignore"]);
+    r.git(&["-C", "Existing", "commit", "-q", "-m", "Ignore build"]);
+    r.write("Existing/build/out.txt", "ignored");
+
+    assert_eq!(create_project(r.path(), "Existing", "Existing app").unwrap(), root);
+    assert_eq!(git_out(&root, &["log", "-1", "--format=%s"]), "Add Slipway backlog");
+    assert_eq!(git_out(&root, &["show", "--name-only", "--format="]), "backlog/meta.md");
+    assert_eq!(git_out(&root, &["status", "--porcelain"]), "");
+    assert_eq!(scan_project(r.path(), "Existing").unwrap().unwrap().description, "Existing app");
+
+    // An unborn main gets the first commit.
+    r.git(&["init", "-q", "-b", "main", "Unborn"]);
+    let unborn = create_project(r.path(), "Unborn", "U").unwrap();
+    assert_eq!(git_out(&unborn, &["log", "--format=%s"]), "Add Slipway backlog");
+    assert_eq!(git_out(&unborn, &["ls-files"]), "backlog/meta.md");
+}
+
+#[test]
+fn refuses_folders_it_cannot_adopt() {
+    git_env();
+    let r = Repos::new();
+    let refuse = |name: &str, expected: &str| {
+        let root = r.path().join(name);
+        let before = git_out(&root, &["status", "--porcelain"]);
+        let e = create_project(r.path(), name, "D").unwrap_err();
+        assert!(e.contains(expected), "{name}: {e}");
+        if root.is_dir() {
+            assert_eq!(git_out(&root, &["status", "--porcelain"]), before, "{name}");
+        }
+    };
+
+    r.write("Plain/file.txt", "");
+    refuse("Plain", "git init");
+    assert!(!r.path().join("Plain/backlog").exists());
+
+    r.git(&["init", "-q", "-b", "master", "Master"]);
+    refuse("Master", "must be on branch main, not master");
+
+    existing_repo(&r, "Detached");
+    r.git(&["-C", "Detached", "checkout", "-q", "--detach"]);
+    refuse("Detached", "must be on branch main");
+
+    existing_repo(&r, "Staged");
+    r.write("Staged/app.txt", "changed");
+    r.git(&["-C", "Staged", "add", "app.txt"]);
+    refuse("Staged", "uncommitted");
+
+    existing_repo(&r, "Unstaged");
+    r.write("Unstaged/app.txt", "changed");
+    refuse("Unstaged", "uncommitted");
+
+    existing_repo(&r, "Untracked");
+    r.write("Untracked/new.txt", "");
+    refuse("Untracked", "untracked");
+
+    existing_repo(&r, "Meta");
+    r.write("Meta/backlog/meta.md", "Mine");
+    refuse("Meta", "project exists");
+    assert_eq!(std::fs::read_to_string(r.path().join("Meta/backlog/meta.md")).unwrap(), "Mine");
+
+    existing_repo(&r, "Hidden");
+    r.git(&["-C", "Hidden", "config", "status.showUntrackedFiles", "no"]);
+    r.write("Hidden/new.txt", "");
+    refuse("Hidden", "untracked");
+
+    existing_repo(&r, "Merging");
+    r.git(&["-C", "Merging", "checkout", "-q", "-b", "other"]);
+    r.git(&["-C", "Merging", "commit", "-q", "--allow-empty", "-m", "Other"]);
+    r.git(&["-C", "Merging", "checkout", "-q", "main"]);
+    r.git(&["-C", "Merging", "merge", "-q", "--no-commit", "--no-ff", "other"]);
+    refuse("Merging", "merge, cherry-pick, revert or rebase in progress");
+
+    r.write("Linked/.git", "gitdir: /elsewhere");
+    refuse("Linked", "worktree or submodule");
+
+    r.write("File", "");
+    refuse("File", "folder exists");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        existing_repo(&r, "Dangling");
+        std::fs::create_dir(r.path().join("Dangling/backlog")).unwrap();
+        symlink("missing", r.path().join("Dangling/backlog/meta.md")).unwrap();
+        r.git(&["-C", "Dangling", "add", "backlog/meta.md"]);
+        r.git(&["-C", "Dangling", "commit", "-q", "-m", "Link"]);
+        refuse("Dangling", "backlog/meta.md");
+        assert!(std::fs::symlink_metadata(r.path().join("Dangling/backlog/meta.md")).unwrap().is_symlink());
+
+        existing_repo(&r, "Target");
+        symlink(r.path().join("Target"), r.path().join("Symlinked")).unwrap();
+        refuse("Symlinked", "is a symlink");
+        assert!(!r.path().join("Target/backlog").exists());
+    }
+
+    for name in ["Master", "Detached", "Staged", "Unstaged", "Untracked", "Hidden", "Merging", "Linked"] {
+        assert!(!r.path().join(name).join("backlog").exists(), "{name}");
+    }
+}
+
+#[test]
+fn refuses_an_empty_git_folder_inside_another_repo() {
+    git_env();
+    let r = Repos::new();
+    r.git(&["init", "-q", "-b", "main"]);
+    std::fs::create_dir_all(r.path().join("Inner/.git")).unwrap();
+    let e = create_project(r.path(), "Inner", "D").unwrap_err();
+    assert!(e.contains("is not a git repository"), "{e}");
+    assert!(!r.path().join("Inner/backlog").exists());
+    assert_eq!(git_out(r.path(), &["status", "--porcelain"]), "");
+}
+
+#[cfg(unix)]
+#[test]
+fn rolls_back_a_failed_adopt() {
+    use std::os::unix::fs::PermissionsExt;
+    git_env();
+    let r = Repos::new();
+    let root = existing_repo(&r, "Existing");
+    let hook = root.join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\necho hook refused >&2\nexit 1\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let head = git_out(&root, &["rev-parse", "HEAD"]);
+
+    assert!(create_project(r.path(), "Existing", "D").unwrap_err().contains("hook refused"));
+    assert!(!root.join("backlog").exists());
+    assert_eq!(git_out(&root, &["status", "--porcelain"]), "");
+    assert_eq!(git_out(&root, &["rev-parse", "HEAD"]), head);
+    assert!(root.join(".git").is_dir());
 }
 
 /// Project `Example` and feature `f` with every phase `done` and committed.
@@ -279,7 +427,7 @@ fn a_conflict_leaves_main_clean_on_its_old_commit() {
     let main = r.path().join("Example");
     assert_eq!(git_out(&main, &["rev-parse", "HEAD"]), head);
     // Untracked files too: the squash added only-feature.txt, the reset must remove it.
-    assert_eq!(git_out(&main, &["status", "--porcelain"]), "?? backlog/");
+    assert_eq!(git_out(&main, &["status", "--porcelain"]), "");
     assert!(r.path().join("Example-f").exists());
 }
 
@@ -299,7 +447,7 @@ fn a_failed_commit_leaves_main_clean_on_its_old_commit() {
 
     assert!(merge_feature(r.path(), "Example", "f").unwrap_err().contains("hook refused"));
     assert_eq!(git_out(&main, &["rev-parse", "HEAD"]), head);
-    assert_eq!(git_out(&main, &["status", "--porcelain"]), "?? backlog/");
+    assert_eq!(git_out(&main, &["status", "--porcelain"]), "");
     assert!(r.path().join("Example-f").exists());
 }
 

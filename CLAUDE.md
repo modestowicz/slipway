@@ -50,17 +50,17 @@ Implement every phase with these steps, also one you are asked to implement dire
 
 1. Set its status to `inprogress`.
 2. Implement it and run its tests.
-3. Stage all changes (`git add -A`) and have another agent review `git diff --cached -- . ':!backlog'` against the phase file, with the default review skill if there is one. Resume this session's review agent (`SendMessage` with its ID) for each later review; start one only when there is none.
-4. Verify each reported item and fix the ones you agree with, then run the tests again. A crash, data loss or bad input is never out of scope: fix it, or add a phase for it below the security phase.
-5. Document the result in the phase file, under `## Result`, fixes included. Add a `## Review` table, one row per item, or one `No findings.` row:
+3. Document the result in the phase file, under `## Result`.
+4. If there is established way of reviewing code changes, follow it to review the part implemented in current phase.
+5. If the review was done, document the result in the phase file, under `## Result`, fixes included. Add a `## Review` table, one row per item, or one `No findings.` row:
 
    | Reported | Fixed |
    |---|---|
    | What was reported | Yes, or No: why |
 
-6. Set its status to `done`, stage all changes (`git add -A`) and commit them.
+6. Set its status to `done` and commit the phase's changes with it.
 
-In the security phase, steps 2 to 4 are: check all changes in this worktree against `main` (`git diff main...HEAD`) for packages or code that could do harm when run on the host machine, outside a container: new dependencies, install or build scripts, network access, file access outside the project. Add each finding to `meta.md` as a line starting with `WARNING:`. Step 5 documents the findings under `## Result`, with no `## Review` table. When all phases are `done` and the plan has no security phase, run this check before you finish.
+In the security phase, instead of steps 2 to 5 do the following: check all changes in this worktree against `main` (`git diff main...HEAD`) for packages or code that could do harm when run on the host machine, outside a container: new dependencies, install or build scripts, network access, file access outside the project. Add each finding to `meta.md` as a line starting with `WARNING:`.
 
 To block a phase (a problem you cannot fix, or a decision only the user can make): set its status to `blocked`, document the reason in the phase file under `## Blocked`, and stop implementation.
 <!-- /slipway -->

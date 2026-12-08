@@ -59,7 +59,7 @@ To run it without installing: `npm run tauri dev`.
 ## Getting started
 
 1. On the first start, click the button to choose your **repos folder**: the folder that holds all your projects and their feature worktrees. Change it later in [Preferences](#preferences).
-2. Click **New project** (the `+` next to the project picker) to create a project, or use an existing repository in the repos folder (see [Folder layout](#folder-layout)).
+2. Click **New project** (the `+` next to the project picker) to create a project. To add a git repository that is already in the repos folder, enter its folder name (see [Creating projects and features](#creating-projects-and-features)).
 3. Open **Preferences** and set the project's **Terminal command** to the command that starts your agent, for example `claude`.
 4. Click **New feature** in the sidebar, then **Terminal** to start the agent in the new worktree.
 
@@ -110,6 +110,7 @@ Slipway remembers where you were: it opens on the last project, each project ope
 **New project** and **New feature** open a form with a name and a description.
 
 - A project name is its folder name. It must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`, must not contain `..`, must not end in `.lock` or `.`, and must not be a Windows reserved name.
+- If no folder of that name exists in the repos folder, Slipway creates a new git repository. If one exists, Slipway adds it as a project, but only if it is a git repository on branch `main` with a clean status: no staged, unstaged or untracked changes (ignored files are fine), and no merge, cherry-pick, revert or rebase in progress. An existing `backlog/` folder is kept, and each folder in it shows as a merged feature in the Archive. Slipway never commits your files and never runs `git init` in an existing folder: for a plain folder, run `git init -b main` and make a first commit by hand. Otherwise the form shows why it refused, and nothing changes: the folder is already a project, is not a git repository, is a worktree or submodule (`.git` is a file), is a file or a symlink, already has a `backlog/meta.md` (even an untracked or symlinked one), is on another branch or a detached `HEAD`, or has uncommitted or untracked changes.
 - A feature name is free text: one line of at most 100 characters. Slipway derives the folder and branch name from it: accents are dropped, the text is lowercased, and each run of other characters than `a-z0-9` becomes `-` (`Café crème!` gives `cafe-creme`). The **Worktree** field shows the resulting path as you type. A name without a Latin letter or digit is refused.
 
 Errors, including git's messages, show in the form.
@@ -249,7 +250,7 @@ Slipway stores its settings in `config.json` in the app config folder (on Linux 
 
 Slipway only writes to git in these cases:
 
-- **New project**: `git init -b main <repos>/<Project>`, writes `backlog/meta.md`, and makes an empty first commit. If a step fails, the new folder is removed.
+- **New project**: for a new folder, `git init -b main <repos>/<Project>`, writes `backlog/meta.md`, and commits it as `Initialize <Project>`. For an existing repository, writes `backlog/meta.md` and commits only that file as `Add Slipway backlog`. If a step fails, Slipway removes only what it made: the new folder, or in an existing repository the index entry for `backlog/meta.md`, the file, and `backlog/` if it was new.
 - **New feature**: `git worktree add -b <feature> <repos>/<Project>-<feature> main`, then writes `backlog/<feature>/meta.md` and the instructions in `CLAUDE.md`.
 - **Restore agent workflow settings**: in each open feature of the project, rewrites `CLAUDE.md`'s block, then `git add` and `git commit -m "Restore Slipway agent workflow" -- CLAUDE.md` (and a symlinked `CLAUDE.md`'s target inside the worktree), skipping the commit when nothing changed.
 - **Merge**: see [Merging a feature](#merging-a-feature).

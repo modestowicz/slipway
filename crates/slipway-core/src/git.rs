@@ -61,30 +61,97 @@ pub fn sort_archive(archive: &mut [Feature], dates: &HashMap<String, u64>) {
     archive.sort_by(|a, b| dates.get(&b.name).cmp(&dates.get(&a.name)).then_with(|| a.name.cmp(&b.name)));
 }
 
-/// `git init -b main <repos>/<name>`, `backlog/meta.md` and the empty initial commit.
-/// On failure the new folder is removed, so the create can be retried.
+/// A new folder: `git init -b main <repos>/<name>` and a first commit `Initialize <name>` with `backlog/meta.md`.
+/// An existing folder is adopted, see `adopt`. On failure the new folder is removed, so the create can be retried.
 pub fn create_project(repos: &Path, name: &str, description: &str) -> Result<PathBuf, String> {
     if !valid_name(name) {
         return Err(format!("invalid project name: {name}"));
     }
     let root = repos.join(name);
     // Creating the folder here, not in git init, makes sure the cleanup below only removes a folder this call made.
-    fs::create_dir(&root).map_err(|e| match e.kind() {
-        std::io::ErrorKind::AlreadyExists => format!("folder exists: {}", root.display()),
-        _ => e.to_string(),
-    })?;
+    match fs::create_dir(&root) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return adopt(&root, name, description).map(|()| root),
+        Err(e) => return Err(e.to_string()),
+    }
     let result = (|| {
         git(repos, &["init", "-q", "-b", "main", name])?;
         let backlog = root.join("backlog");
         fs::create_dir(&backlog).map_err(|e| e.to_string())?;
         write_atomic(&backlog.join("meta.md"), description.as_bytes()).map_err(|e| e.to_string())?;
-        git(&root, &["commit", "-q", "--allow-empty", "-m", &format!("Initialize {name}")]).map(drop)
+        git(&root, &["add", "--", "backlog/meta.md"])?;
+        git(&root, &["commit", "-q", "-m", &format!("Initialize {name}")]).map(drop)
     })();
     if let Err(e) = result {
         let _ = fs::remove_dir_all(&root);
         return Err(e);
     }
     Ok(root)
+}
+
+/// Writes `backlog/meta.md` in the existing folder `root` and commits only it as `Add Slipway backlog`.
+/// Only a git repository (`.git` folder) on `main` with a clean status is adopted, so no user file is ever committed;
+/// anything else is refused with nothing changed. On failure only what this call made is removed.
+fn adopt(root: &Path, name: &str, description: &str) -> Result<(), String> {
+    let is_dir = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    let path = root.display();
+    if fs::symlink_metadata(root).is_ok_and(|m| m.is_symlink()) {
+        return Err(format!("{path} is a symlink: add the folder it points to under its own name"));
+    }
+    if !is_dir(root) {
+        return Err(format!("folder exists: {path}"));
+    }
+    let dot_git = root.join(".git");
+    let backlog = root.join("backlog");
+    let meta = backlog.join("meta.md");
+    if is_dir(&dot_git) && meta.is_file() {
+        return Err(format!("project exists: {name}"));
+    }
+    match fs::symlink_metadata(&dot_git) {
+        Err(_) => return Err(format!("{path} is not a git repository: run git init -b main and commit first")),
+        Ok(m) if !m.is_dir() => return Err(format!("{path} is a git worktree or submodule, not a repository")),
+        Ok(_) => {}
+    }
+    // An empty or broken `.git` makes git use a parent repository. This also surfaces git's own errors (git missing, safe.directory).
+    let top = git(root, &["rev-parse", "--show-toplevel"])?;
+    if !matches!((fs::canonicalize(&top), fs::canonicalize(root)), (Ok(a), Ok(b)) if a == b) {
+        return Err(format!("{path} is not a git repository: run git init -b main and commit first"));
+    }
+    // After the check above, this fails only on a detached HEAD.
+    let branch = git(root, &["symbolic-ref", "--short", "-q", "HEAD"]).unwrap_or_default();
+    if branch != "main" {
+        let not = if branch.is_empty() { String::new() } else { format!(", not {branch}") };
+        return Err(format!("the repository must be on branch main{not}"));
+    }
+    if ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"].iter().any(|f| dot_git.join(f).exists()) {
+        return Err("the repository has a merge, cherry-pick, revert or rebase in progress".to_string());
+    }
+    // `--untracked-files=all` overrides a `status.showUntrackedFiles=no` config.
+    if !git(root, &["status", "--porcelain", "--untracked-files=all"])?.is_empty() {
+        return Err("the repository has uncommitted or untracked changes".to_string());
+    }
+    // A tracked symlink here would make the write or the rollback touch files outside this call's own.
+    if fs::symlink_metadata(&meta).is_ok() || fs::symlink_metadata(&backlog).is_ok_and(|m| !m.is_dir()) {
+        return Err(format!("{path} has a backlog/meta.md or a backlog that is not a folder"));
+    }
+    let new_backlog = !backlog.exists();
+    let result = (|| {
+        if new_backlog {
+            fs::create_dir(&backlog).map_err(|e| e.to_string())?;
+        }
+        write_atomic(&meta, description.as_bytes()).map_err(|e| e.to_string())?;
+        git(root, &["add", "--", "backlog/meta.md"])?;
+        git(root, &["commit", "-q", "-m", "Add Slipway backlog"]).map(drop)
+    })();
+    if let Err(e) = result {
+        let _ = git(root, &["rm", "--cached", "-q", "--ignore-unmatch", "--", "backlog/meta.md"]);
+        let _ = fs::remove_file(&meta);
+        if new_backlog {
+            let _ = fs::remove_dir(&backlog);
+        }
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md` with `title` and `description`, and the `INSTRUCTIONS` in `CLAUDE.md`. Git refuses an existing branch.

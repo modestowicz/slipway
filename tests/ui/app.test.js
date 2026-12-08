@@ -526,21 +526,49 @@ test('the project form creates a git repo and opens the project', async () => {
   await until(`return location.hash === '#/projects/Example/features/broken'`);
   await run(`document.getElementById('new-project').click()`);
   await until(`return document.getElementById('create').open`);
+  assert.match(await run(`return document.querySelector('#create .hint').textContent`), /already exists/);
   await submitCreate('Created', 'Created project');
   await until(`return location.hash === '#/projects/Created'`);
   assert.equal(await run(`return document.getElementById('create').open`), false);
   assert.equal(await run(`return document.getElementById('project-select').value`), 'Created');
   assert.equal(git('-C', 'Created', 'log', '--format=%s').trim(), 'Initialize Created');
   assert.equal(readFileSync(join(repos, 'Created/backlog/meta.md'), 'utf8'), 'Created project');
+  assert.equal(git('-C', 'Created', 'ls-files').trim(), 'backlog/meta.md');
 });
 
-test('the project form shows the error and stays open when the folder exists', async () => {
+const formError = `const e = document.querySelector('#create .form-error'); return !e.hidden && e.textContent`;
+
+test('the project form shows the error and stays open when the project exists', async () => {
   await run(`document.getElementById('new-project').click()`);
   await submitCreate('Example', '');
-  const error = await until(`const e = document.querySelector('#create .form-error'); return !e.hidden && e.textContent`);
-  assert.match(error, /folder exists/);
+  assert.match(await until(formError), /project exists/);
   assert.equal(await run(`return document.getElementById('create').open`), true);
   await run(`document.getElementById('create').close()`);
+});
+
+test('the project form adds an existing git repo and refuses a plain folder', async () => {
+  git('init', '-q', '-b', 'main', 'Existing');
+  write('Existing/app.txt', 'app');
+  git('-C', 'Existing', 'add', 'app.txt');
+  git('-C', 'Existing', 'commit', '-q', '-m', 'App');
+  await run(`document.getElementById('new-project').click()`);
+  await until(`return document.getElementById('create').open`);
+  await submitCreate('Existing', 'Existing project');
+  await until(`return location.hash === '#/projects/Existing'`);
+  assert.equal(git('-C', 'Existing', 'log', '-1', '--format=%s').trim(), 'Add Slipway backlog');
+  assert.deepEqual(git('-C', 'Existing', 'ls-files').trim().split('\n'), ['app.txt', 'backlog/meta.md']);
+
+  write('Plain/notes.txt', 'notes');
+  await run(`document.getElementById('new-project').click()`);
+  await until(`return document.getElementById('create').open`);
+  await submitCreate('Plain', '');
+  assert.match(await until(formError), /git init/);
+  assert.equal(await run(`return document.getElementById('create').open`), true);
+  assert.equal(execFileSync('ls', ['-A', join(repos, 'Plain')], { encoding: 'utf8' }), 'notes.txt\n');
+  await run(`document.getElementById('create').close()`);
+  // The tests below work in Created.
+  await navigate('#/projects/Created');
+  await until(`return document.getElementById('project-select').value === 'Created'`);
 });
 
 // Types into the create form's name field and returns the shown worktree path.
@@ -552,6 +580,7 @@ const typeName = name => run(`const f = document.querySelector('#create form');
 test('the feature form derives the worktree from the name and refuses a name without letters or digits', async () => {
   await run(`document.getElementById('new-feature').click()`);
   await until(`return document.getElementById('create').open`);
+  assert.equal(await run(`return document.querySelector('#create .hint')`), null);
   assert.equal(await typeName('My new'), join(repos, 'Created-my-new'));
   assert.equal(await typeName('My new Feature!'), join(repos, 'Created-my-new-feature'));
   assert.equal(await typeName('Café crème'), join(repos, 'Created-cafe-creme'));

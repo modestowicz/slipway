@@ -259,7 +259,8 @@ function openCreate(kind) {
 
   const form = h('form', { class: `create ${kind}`, onsubmit: create },
     h('h2', {}, isFeature ? `New feature in ${project}` : 'New project'),
-    h('label', {}, h('span', {}, 'Name'), name),
+    h('label', {}, h('span', {}, 'Name'), name,
+      !isFeature && h('small', { class: 'hint' }, 'If this folder already exists in the repos folder, Slipway adds it. It must be a git repository on main with everything committed.')),
     path && h('div', { class: 'field' }, h('span', {}, 'Worktree'), path),
     h('label', {}, h('span', {}, isFeature ? 'Description and plan' : 'Description (optional)'), description),
     error,
