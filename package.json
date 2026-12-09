@@ -12,7 +12,9 @@
     "test:phone": "node --test tests/phone/*.test.js",
     "test:site": "node --test tests/site/*.test.js",
     "test:ui": "tauri build --debug --no-bundle && node --test --test-concurrency=1 tests/ui/*.test.js",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "version:set": "node scripts/set-version.mjs",
+    "test:scripts": "node --test tests/scripts/*.test.js"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.5",

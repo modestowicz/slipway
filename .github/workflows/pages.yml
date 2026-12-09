@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
     paths: [site/**, phone/**, web/**, crates/slipway-link/**, Cargo.toml, Cargo.lock, .cargo/**, package.json, package-lock.json, .github/workflows/pages.yml]
+  workflow_run: # after a release is published, so the phone app never goes live before the desktop app; deploys main's tip
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions: {}
@@ -18,6 +21,7 @@ env:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -25,6 +29,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # tags, for the protocol check
+      - name: Check the phone protocol matches the latest release
+        run: |
+          TAG=$(git tag --list 'v*' --sort=-v:refname | head -n1)
+          [ -n "$TAG" ] || { echo "no v* tag, skipping"; exit 0; }
+          line() { grep -m1 '^pub const VERSION' ; }
+          OLD=$(git show "$TAG:crates/slipway-link/src/lib.rs" | line) || { echo "no VERSION in $TAG's crates/slipway-link/src/lib.rs" >&2; exit 1; }
+          NEW=$(line < crates/slipway-link/src/lib.rs) || { echo "no VERSION in crates/slipway-link/src/lib.rs" >&2; exit 1; }
+          if [ "$OLD" != "$NEW" ]; then
+            echo "phone protocol changed since $TAG ($OLD -> $NEW): release a new version first, its release run deploys Pages" >&2
+            exit 1
+          fi
       - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
       - id: wasm-bindgen
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

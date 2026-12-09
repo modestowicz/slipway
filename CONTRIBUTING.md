@@ -21,6 +21,7 @@ cargo test        # slipway-core (needs git) and slipway-link
 npm run test:ui   # builds the debug app (`tauri build --debug --no-bundle`), then drives it with tauri-driver; Linux only
 npm run test:site   # the product page: a download link for every release asset, every local link and #fragment resolves
 npm run test:phone  # the phone app's route and pairing URL parsing; the phone WASM in Node 22 against slipway-link's test server, skipped until `npm run build:phone`
+npm run test:scripts  # scripts/: set-version.mjs on a temp copy of the manifests
 ```
 
 The UI tests need `tauri-driver` (`cargo install tauri-driver`), `WebKitWebDriver` and a display. They start `tauri-driver` on port 4444 with a temp `XDG_CONFIG_HOME`, and make a temp repos folder with real git repos and worktrees. The terminal tests run a fake command (`pwd; echo ready; cat; exit 3`) and type with WebDriver key actions. The app runs with `SLIPWAY_RELAY=disabled` (read only in debug builds): the phone endpoint binds without relay or address lookup, so the tests need no network.
@@ -60,7 +61,7 @@ The phone endpoint uses n0's relays and address lookup (`presets::N0`). A browse
 
 ## Pages
 
-`.github/workflows/pages.yml` publishes the GitHub Pages site <https://modestowicz.github.io/slipway/>. It runs on a push to `main` that touches `site/`, the phone app, `web/`, `slipway-link` or the build files, and by hand. It runs `npm run build:phone` and writes the short commit hash into `phone/sw.js` as the cache version. Then it publishes `web/` and `phone/` (without `phone/wasm/`), and the contents of `site/` at the site root:
+`.github/workflows/pages.yml` publishes the GitHub Pages site <https://modestowicz.github.io/slipway/>. It runs on a push to `main` that touches `site/`, the phone app, `web/`, `slipway-link` or the build files, after each successful run of `release.yml` (it then deploys `main`'s tip; not on the tag push, so the phone app never goes live before the desktop release), and by hand. It first checks the phone protocol: while `VERSION` in `crates/slipway-link/src/lib.rs` differs from the one in the highest `v*` tag, it fails without deploying, so the phone app never speaks a protocol the released desktop app does not; the new release then deploys it. Without a `v*` tag it skips the check. It runs `npm run build:phone` and writes the short commit hash into `phone/sw.js` as the cache version. Then it publishes `web/` and `phone/` (without `phone/wasm/`), and the contents of `site/` at the site root:
 
 - `/`: the product page (`site/index.html`, `site/style.css`, screenshots in `site/img/`). No build step; it uses `web/icon.svg` by a relative path. Download links point to `releases/latest/download/<name>`, so a release needs no page change.
 - `/phone/`: the phone app.
@@ -70,7 +71,11 @@ Set the repo's Pages source to GitHub Actions.
 
 ## Release
 
-1. Bump `version` in `src-tauri/tauri.conf.json`, and in `package.json`, `src-tauri/Cargo.toml`, `crates/*/Cargo.toml` and `phone/wasm/Cargo.toml` to match. Run `npm install` and `cargo check` to update `package-lock.json` and `Cargo.lock`. Commit on `main`.
+- Tag by milestone, by hand, when `main` holds enough to ship. A merged feature needs no tag.
+- Semver before 1.0: a minor bump (`0.Y.0`) for features or a phone protocol change, a patch bump (`0.y.Z`) for fixes only.
+- A change of `VERSION` in `crates/slipway-link/src/lib.rs` needs a minor bump and a release right after the merge: until that release is published, [Pages](#pages) fails instead of deploying.
+
+1. `npm run version:set X.Y.Z`: sets `version` in `src-tauri/tauri.conf.json`, `package.json`, `package-lock.json`, the `Cargo.toml` of `src-tauri`, `crates/slipway-core`, `crates/slipway-link` and `phone/wasm`, and `Cargo.lock` (a new crate goes into the script's lists). Commit on `main`.
 2. On the Mac: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
 `.github/workflows/release.yml` builds the app on every platform and publishes a GitHub Release with `--generate-notes` plus `.github/release-notes.md` (how to open the unsigned apps). It fails when the tag is not `v` plus the `tauri.conf.json` version. To rebuild a release's assets, run the workflow by hand with its tag: it replaces the assets on the existing release (or creates it, so a rerun after a failed upload works). The assets have fixed names, and the product page links to them as `https://github.com/modestowicz/slipway/releases/latest/download/<name>`:
@@ -109,6 +114,8 @@ web/vendor/jsqr/       # jsQR (QR codes from camera frames, for the phone app; i
 tests/ui/              # UI tests over tauri-driver
 tests/phone/           # the phone app's pure parts, and the phone WASM against the test server; node --test
 tests/site/            # the product page's links; node --test
+tests/scripts/         # scripts/; node --test
+scripts/               # set-version.mjs: `npm run version:set X.Y.Z`
 backlog/               # Slipway's own backlog, in its own format
 ```
 
