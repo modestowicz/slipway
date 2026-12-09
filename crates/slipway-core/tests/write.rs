@@ -100,7 +100,10 @@ fn markers_count_only_at_the_start_of_a_line() {
     let other = Repos::new();
     other.write("CLAUDE.md", "Mentions `<!-- slipway -->`.\n");
     add_instructions(other.path()).unwrap();
-    assert_eq!(fs::read_to_string(other.path().join("CLAUDE.md")).unwrap(), format!("Mentions `<!-- slipway -->`.\n\n{}", block()));
+    assert_eq!(
+        fs::read_to_string(other.path().join("CLAUDE.md")).unwrap(),
+        format!("Mentions `<!-- slipway -->`.\n\n{}", block())
+    );
 }
 
 #[cfg(unix)]

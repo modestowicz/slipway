@@ -22,7 +22,10 @@ npm run test:ui   # builds the debug app (`tauri build --debug --no-bundle`), th
 npm run test:site   # the product page: a download link for every release asset, every local link and #fragment resolves
 npm run test:phone  # the phone app's route and pairing URL parsing; the phone WASM in Node 22 against slipway-link's test server, skipped until `npm run build:phone`
 npm run test:scripts  # scripts/: set-version.mjs on a temp copy of the manifests
+cargo fmt --all -- --check   # formatting, per rustfmt.toml; cargo fmt --all fixes it
 ```
+
+`rustfmt` ships with the default rustup profile; on a minimal toolchain run `rustup component add rustfmt`.
 
 The UI tests need `tauri-driver` (`cargo install tauri-driver`), `WebKitWebDriver` and a display. They start `tauri-driver` on port 4444 with a temp `XDG_CONFIG_HOME`, and make a temp repos folder with real git repos and worktrees. The terminal tests run a fake command (`pwd; echo ready; cat; exit 3`) and type with WebDriver key actions. The app runs with `SLIPWAY_RELAY=disabled` (read only in debug builds): the phone endpoint binds without relay or address lookup, so the tests need no network.
 

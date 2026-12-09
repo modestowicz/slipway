@@ -10,7 +10,7 @@ The agent runs inside a Docker container (see the container instructions for the
 - `npm run tauri dev`: the Tauri app on display `:99`. The app has no `devUrl`; it loads `web/` directly.
 - `npm run test:ui`: builds the debug app with `tauri build --debug --no-bundle` (embeds `web/`), then runs `tests/ui/` over `tauri-driver` on port 4444. Stop any `npm run tauri dev` and `tauri-driver` first, so only one app runs on the display and the port is free.
 - `web/vendor/xterm/`, `web/vendor/marked/` and `web/vendor/jsqr/` hold vendored builds (versions in `VERSIONS`); replace them from npm, do not edit them.
-- Run `cargo test` after Rust changes. Run `npm run test:ui` after UI or command changes.
+- Run `cargo fmt --all` and `cargo test` after Rust changes. Run `npm run test:ui` after UI or command changes.
 
 <!-- slipway -->
 ## Backlog

@@ -3,7 +3,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{Feature, Status, add_instructions, meta_text, replace_instructions, scan_project, valid_name, write_atomic};
+use crate::{
+    Feature, Status, add_instructions, meta_text, replace_instructions, scan_project, valid_name, write_atomic,
+};
 
 /// The `git` binary. An app started from Finder, the Dock or the Start menu does not get the shell's `PATH`,
 /// so the usual install folders are tried after it.
@@ -71,7 +73,9 @@ pub fn create_project(repos: &Path, name: &str, description: &str) -> Result<Pat
     // Creating the folder here, not in git init, makes sure the cleanup below only removes a folder this call made.
     match fs::create_dir(&root) {
         Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return adopt(&root, name, description).map(|()| root),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return adopt(&root, name, description).map(|()| root);
+        }
         Err(e) => return Err(e.to_string()),
     }
     let result = (|| {
@@ -123,7 +127,10 @@ fn adopt(root: &Path, name: &str, description: &str) -> Result<(), String> {
         let not = if branch.is_empty() { String::new() } else { format!(", not {branch}") };
         return Err(format!("the repository must be on branch main{not}"));
     }
-    if ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"].iter().any(|f| dot_git.join(f).exists()) {
+    if ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"]
+        .iter()
+        .any(|f| dot_git.join(f).exists())
+    {
         return Err("the repository has a merge, cherry-pick, revert or rebase in progress".to_string());
     }
     // `--untracked-files=all` overrides a `status.showUntrackedFiles=no` config.
@@ -155,10 +162,19 @@ fn adopt(root: &Path, name: &str, description: &str) -> Result<(), String> {
 }
 
 /// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md` with `title` and `description`, and the `INSTRUCTIONS` in `CLAUDE.md`. Git refuses an existing branch.
-pub fn create_feature(repos: &Path, project: &str, name: &str, title: &str, description: &str) -> Result<PathBuf, String> {
+pub fn create_feature(
+    repos: &Path,
+    project: &str,
+    name: &str,
+    title: &str,
+    description: &str,
+) -> Result<PathBuf, String> {
     let root = project_root(repos, project, name)?;
     let title = title.trim();
-    if title.is_empty() || title.chars().count() > 100 || title.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
+    if title.is_empty()
+        || title.chars().count() > 100
+        || title.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    {
         return Err("feature name must be one line of at most 100 characters".to_string());
     }
     if description.trim().is_empty() {
@@ -194,7 +210,9 @@ pub fn restore_workflow(worktree: &Path) -> Result<(), String> {
     let path = worktree.join("CLAUDE.md");
     if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
         // A target outside the worktree is not in this repo, so only the link is committed.
-        if let Some(target) = fs::canonicalize(&path).ok().and_then(|t| t.strip_prefix(&root).ok().map(Path::to_path_buf)) {
+        if let Some(target) =
+            fs::canonicalize(&path).ok().and_then(|t| t.strip_prefix(&root).ok().map(Path::to_path_buf))
+        {
             paths.push(target.to_string_lossy().into_owned());
         }
     }
@@ -202,12 +220,18 @@ pub fn restore_workflow(worktree: &Path) -> Result<(), String> {
     // A path changed before the restore holds the user's work, so it is not committed. Kept with its content, to
     // report it only when the restore changed it.
     let args: Vec<&str> = paths.iter().map(String::as_str).collect();
-    let status = git(worktree, &[&["status", "--porcelain=v2", "-z", "--untracked-files=all", "--"][..], &args].concat())?;
+    let status =
+        git(worktree, &[&["status", "--porcelain=v2", "-z", "--untracked-files=all", "--"][..], &args].concat())?;
     let mut dirty = Vec::new();
     let mut entries = status.split('\0');
     while let Some(e) = entries.next() {
         // v2 entries end with the path, after 8 fields (`1`), 9 (`2`, a rename, then its old path) or 10 (`u`); `?` after 1.
-        let fields = match e.as_bytes().first() { Some(b'1') => 9, Some(b'2') => 10, Some(b'u') => 11, _ => 2 };
+        let fields = match e.as_bytes().first() {
+            Some(b'1') => 9,
+            Some(b'2') => 10,
+            Some(b'u') => 11,
+            _ => 2,
+        };
         dirty.extend(e.splitn(fields, ' ').nth(fields - 1));
         if e.starts_with('2') {
             dirty.extend(entries.next());
@@ -223,7 +247,10 @@ pub fn restore_workflow(worktree: &Path) -> Result<(), String> {
     let paths: Vec<&str> = paths.iter().map(String::as_str).filter(|p| !dirty.iter().any(|(d, _)| d == p)).collect();
     let commit = || {
         // Untracked ignored paths make `git add` fail, and the user chose not to commit them.
-        let ignored = git(worktree, &[&["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--"][..], &paths].concat())?;
+        let ignored = git(
+            worktree,
+            &[&["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--"][..], &paths].concat(),
+        )?;
         let paths: Vec<&str> = paths.iter().copied().filter(|p| !ignored.split('\0').any(|i| i == *p)).collect();
         // Without paths, `git commit --` would commit everything staged.
         if paths.is_empty() {

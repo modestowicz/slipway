@@ -5,8 +5,8 @@ use std::sync::Once;
 
 use common::Repos;
 use slipway_core::{
-    INSTRUCTIONS, archive_dates, create_feature, create_project, find_git, merge_feature, remove_feature, restore_workflow, scan_project,
-    sort_archive,
+    INSTRUCTIONS, archive_dates, create_feature, create_project, find_git, merge_feature, remove_feature,
+    restore_workflow, scan_project, sort_archive,
 };
 
 /// The create operations run git with the process environment, so the test identity is set there.
@@ -392,7 +392,8 @@ fn refuses_to_merge_unfinished_or_dirty_features() {
     r.git(&["-C", "Example", "add", "y.txt"]);
     r.git(&["-C", "Example", "commit", "-q", "-m", "Side y"]);
     r.git(&["-C", "Example", "checkout", "-q", "main"]);
-    let _ = Command::new("git").args(["-C", r.path().join("Example").to_str().unwrap(), "cherry-pick", "side"]).output();
+    let _ =
+        Command::new("git").args(["-C", r.path().join("Example").to_str().unwrap(), "cherry-pick", "side"]).output();
     r.git(&["-C", "Example", "checkout", "-q", "HEAD", "--", "y.txt"]);
     assert!(err(&r).contains("merge, cherry-pick or revert in progress"));
 

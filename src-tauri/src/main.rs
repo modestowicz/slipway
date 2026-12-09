@@ -369,7 +369,12 @@ fn forget_closed_features(app: &AppHandle, project: &str, features: &[Feature]) 
 }
 
 #[tauri::command(async)]
-fn set_feature_description(app: AppHandle, project: String, feature: String, description: String) -> Result<(), String> {
+fn set_feature_description(
+    app: AppHandle,
+    project: String,
+    feature: String,
+    description: String,
+) -> Result<(), String> {
     if description.trim().is_empty() {
         return Err("a feature needs a description".to_string());
     }
@@ -417,7 +422,13 @@ fn create_project(app: AppHandle, name: String, description: String) -> Result<P
 }
 
 #[tauri::command(async)]
-fn create_feature(app: AppHandle, project: String, name: String, title: String, description: String) -> Result<PathBuf, String> {
+fn create_feature(
+    app: AppHandle,
+    project: String,
+    name: String,
+    title: String,
+    description: String,
+) -> Result<PathBuf, String> {
     slipway_core::create_feature(&repo_dir(&app)?, &project, &name, &title, &description)
 }
 

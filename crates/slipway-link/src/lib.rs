@@ -10,9 +10,9 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use data_encoding::BASE32_NOPAD;
-use iroh::{EndpointAddr, RelayMap, RelayUrl, TransportAddr};
 #[cfg(test)]
 use iroh::SecretKey;
+use iroh::{EndpointAddr, RelayMap, RelayUrl, TransportAddr};
 use iroh_tickets::endpoint::EndpointTicket;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

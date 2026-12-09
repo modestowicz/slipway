@@ -68,7 +68,10 @@ fn secret_key(app: &AppHandle) -> Result<SecretKey, String> {
     match fs::read(&path) {
         Ok(bytes) => match <[u8; 32]>::try_from(bytes) {
             Ok(bytes) => Ok(SecretKey::from_bytes(&bytes)),
-            Err(_) => Err(format!("{}: not a 32-byte key. Delete it to make a new one, which unpairs every phone", path.display())),
+            Err(_) => Err(format!(
+                "{}: not a 32-byte key. Delete it to make a new one, which unpairs every phone",
+                path.display()
+            )),
         },
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             let mut bytes = [0; 32];

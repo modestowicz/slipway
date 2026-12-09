@@ -217,7 +217,14 @@ pub fn write(app: &AppHandle, project: String, feature: String, viewer_id: u64, 
 }
 
 /// Stores the viewer's size, and resizes the PTY if the viewer is active.
-pub fn resize(app: &AppHandle, project: String, feature: String, viewer_id: u64, cols: u16, rows: u16) -> Result<(), String> {
+pub fn resize(
+    app: &AppHandle,
+    project: String,
+    feature: String,
+    viewer_id: u64,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
     let state = app.state::<Terminals>();
     let terminals = state.0.lock().unwrap();
     let t = terminals.get(&(project, feature)).ok_or("terminal not running")?;
