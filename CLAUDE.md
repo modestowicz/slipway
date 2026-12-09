@@ -30,8 +30,6 @@ The agent runs inside a Docker container (see the container instructions for the
 
 - Keep `meta.md` non-empty, with its heading, and keep each phase in this format: the Slipway app shows invalid files with an error.
 
-A review agent reading this: skip this `## Backlog` section.
-
 ### Planning
 
 When asked to create a plan, write it in the backlog:
