@@ -44,37 +44,23 @@ pub const INSTRUCTIONS: &str = "## Backlog
 
 - Keep `meta.md` non-empty, with its heading, and keep each phase in this format: the Slipway app shows invalid files with an error.
 
-### Planning
+### Statuses
 
-When asked to create a plan, write it in the backlog:
+- `todo`: not started. A phase without frontmatter is `todo`.
+- `inprogress`: being implemented.
+- `blocked`: waiting for the user.
+- `done`: implemented.
+
+Keep each phase's status current while working on it. Write a phase's result under `## Result` and the reason it is blocked under `## Blocked`, in its phase file.
+
+### Plan
+
+A plan lives in the backlog:
 
 - `meta.md`: keep the `# Name` heading and the feature description already in it unchanged, as reference. Add only the decisions made while planning and the questions the user must answer before implementation starts, if any.
 - Phase files: one per phase, with all of its implementation details.
-- The last phase is the security check, numbered above all others (for example `90-security.md`). Number phases added later below it.
 
-Commit `meta.md` and the phase files when the plan is written and all questions answered.
-
-### Implementing
-
-When asked to start implementation, implement the phases that are not `done`, in number order, one at a time. A `blocked` phase stops implementation until the user unblocks it.
-
-Implement every phase with these steps, also one you are asked to implement directly:
-
-1. Set its status to `inprogress`.
-2. Implement it and run its tests.
-3. Document the result in the phase file, under `## Result`.
-4. If there is established way of reviewing code changes, follow it to review the part implemented in current phase.
-5. If the review was done, document the result in the phase file, under `## Result`, fixes included. Add a `## Review` table, one row per item, or one `No findings.` row:
-
-   | Reported | Fixed |
-   |---|---|
-   | What was reported | Yes, or No: why |
-
-6. Set its status to `done` and commit the phase's changes with it.
-
-In the security phase, instead of steps 2 to 5 do the following: check all changes in this worktree against `main` (`git diff main...HEAD`) for packages or code that could do harm when run on the host machine, outside a container: new dependencies, install or build scripts, network access, file access outside the project. Add each finding to `meta.md` as a line starting with `WARNING:`.
-
-To block a phase (a problem you cannot fix, or a decision only the user can make): set its status to `blocked`, document the reason in the phase file under `## Blocked`, and stop implementation.
+How phases are implemented, reviewed and committed is defined by the user's own instructions, not here.
 ";
 
 fn block() -> String {
