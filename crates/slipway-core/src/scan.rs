@@ -1,7 +1,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
@@ -12,7 +12,7 @@ pub struct Project {
     pub name: String,
     pub description: String,
     pub path: PathBuf,
-    /// Features with a worktree and no folder in main's `backlog/`, by name.
+    /// Features with a worktree and no folder in main's `backlog/`, newest worktree first, undated last, ties by name.
     pub features: Vec<Feature>,
     /// Features with a folder in main's `backlog/`, by name.
     pub archive: Vec<Feature>,
@@ -86,8 +86,11 @@ fn read_project(repos: &Path, name: &str, dirs: &[(String, PathBuf)]) -> io::Res
         {
             continue;
         }
-        features.push(read_feature(feature, path, &path.join("backlog").join(feature))?);
+        features.push((created(&root, path), read_feature(feature, path, &path.join("backlog").join(feature))?));
     }
+    // `dirs` is sorted by name and the sort is stable, so ties keep the name order.
+    features.sort_by(|(a, _), (b, _)| b.cmp(a));
+    let features = features.into_iter().map(|(_, f)| f).collect();
 
     Ok(Some(Project { name: name.to_string(), description, path: root, features, archive }))
 }
@@ -95,13 +98,25 @@ fn read_project(repos: &Path, name: &str, dirs: &[(String, PathBuf)]) -> io::Res
 /// The project a linked worktree belongs to, from the `gitdir:` line of its `.git` file.
 /// Matches path segments only: the path may come from another machine.
 pub(crate) fn worktree_project(worktree: &Path) -> Option<String> {
+    gitdir_tail(worktree).map(|(project, _)| project)
+}
+
+/// The project and admin folder id of a linked worktree: `<project>/.git/worktrees/<id>` in its `.git` file.
+fn gitdir_tail(worktree: &Path) -> Option<(String, String)> {
     let git = fs::read_to_string(worktree.join(".git")).ok()?;
     let gitdir = git.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
     let segs: Vec<&str> = gitdir.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
     match segs.as_slice() {
-        [.., project, ".git", "worktrees", _] => Some(project.to_string()),
+        [.., project, ".git", "worktrees", id] => Some((project.to_string(), id.to_string())),
         _ => None,
     }
+}
+
+/// When the worktree was created: the modification time of `commondir` in its admin folder in the project `root`,
+/// which `git worktree add` writes once. Resolved locally, since the `.git` file's path may come from another machine.
+fn created(root: &Path, worktree: &Path) -> Option<SystemTime> {
+    let (_, id) = gitdir_tail(worktree)?;
+    fs::metadata(root.join(".git").join("worktrees").join(id).join("commondir")).and_then(|m| m.modified()).ok()
 }
 
 /// A feature's title from its folder name: dashes to spaces, first character uppercased (`old-feature` to `Old feature`).

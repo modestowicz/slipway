@@ -24,7 +24,7 @@ fn instructions_are_added_once() {
     add_instructions(r.path()).unwrap();
     let created = fs::read_to_string(r.path().join("CLAUDE.md")).unwrap();
     assert!(created.starts_with("<!-- slipway -->\n## Backlog"));
-    assert!(created.ends_with("and stop implementation.\n<!-- /slipway -->\n"));
+    assert!(created.ends_with("not here.\n<!-- /slipway -->\n"));
     add_instructions(r.path()).unwrap();
     assert_eq!(fs::read_to_string(r.path().join("CLAUDE.md")).unwrap(), created);
 
