@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 
@@ -55,6 +55,8 @@ write('Example-new-feature/backlog/new-feature/20-backend.md', phase('inprogress
 write('Example-new-feature/backlog/new-feature/30-ui.md', phase(null, 'UI'));
 write('Example-new-feature/backlog/new-feature/40-bad.md', phase('weird', 'Bad'));
 feature('Example', 'broken', '');
+// Oldest first: new-feature's worktree is older, whatever the clock resolution.
+utimesSync(join(repos, 'Example/.git/worktrees/Example-new-feature/commondir'), 1, 1);
 write('Example/backlog/old-feature/meta.md', 'Old feature');
 write('Example/backlog/old-feature/20-second.md', phase('todo', 'Second'));
 write('Example/backlog/old-feature/10-first.md', phase('done', 'First', 'First step'));
@@ -152,10 +154,10 @@ test('with a repos folder, shows the first project and its first feature', async
   mkdirSync(join(configHome, 'com.modestowicz.slipway'), { recursive: true });
   writeFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), JSON.stringify({ repo_dir: repos }));
   await reload();
-  await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'Broken'`);
-  assert.equal(await run('return location.hash'), '#/projects/Example/features/broken');
+  await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'New feature'`);
+  assert.equal(await run('return location.hash'), '#/projects/Example/features/new-feature');
   assert.deepEqual(await run(`return [...document.querySelectorAll('#project-select option')].map(o => o.value)`), ['Example', 'Other']);
-  assert.deepEqual(await run(`return [...document.querySelectorAll('.features strong')].map(s => s.firstChild.textContent)`), ['Broken', 'New feature']);
+  assert.deepEqual(await run(`return [...document.querySelectorAll('.features strong')].map(s => s.firstChild.textContent)`), ['New feature', 'Broken']);
   // Broken has an empty meta.md, New feature an invalid phase.
   assert.deepEqual(await run(`return [...document.querySelectorAll('.features .dot')].map(d => d.getAttribute('aria-label'))`), ['Blocked', 'Blocked']);
 });
@@ -180,7 +182,7 @@ test('the project picker is on one line in the sidebar, and the title on one lin
 test('an invalid feature shows an error icon with the error', async () => {
   const title = await run(`return document.querySelector('.features li .error-icon')?.title`);
   assert.match(title, /meta\.md/);
-  assert.equal(await run(`return document.querySelectorAll('.features li')[1].querySelector('.error-icon')`), null);
+  assert.equal(await run(`return document.querySelectorAll('.features li')[0].querySelector('.error-icon')`), null);
 });
 
 test('board puts phases in their status columns and invalid ones in Blocked', async () => {
@@ -512,7 +514,7 @@ test('a repos folder that is gone still offers the Repos folder button in Prefer
 test('a feature name from an unknown project is not looked up in the fallback project', async () => {
   writeFileSync(join(configHome, 'com.modestowicz.slipway/config.json'), JSON.stringify({ repo_dir: repos }));
   await navigate('#/projects/Missing/features/new-feature');
-  await until(`return location.hash === '#/projects/Example/features/broken'`);
+  await until(`return location.hash === '#/projects/Example/features/new-feature'`);
 });
 
 // Fills the open create form and submits it.
@@ -523,7 +525,7 @@ const submitCreate = (name, description) => run(`const f = document.querySelecto
   f.querySelector('button[type=submit]').click()`, name, description);
 
 test('the project form creates a git repo and opens the project', async () => {
-  await until(`return location.hash === '#/projects/Example/features/broken'`);
+  await until(`return location.hash === '#/projects/Example/features/new-feature'`);
   await run(`document.getElementById('new-project').click()`);
   await until(`return document.getElementById('create').open`);
   assert.match(await run(`return document.querySelector('#create .hint').textContent`), /already exists/);
@@ -614,7 +616,7 @@ test('the feature form shows the worktree path and creates a worktree on the boa
   await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'First'`);
   assert.equal(await run('return location.hash'), '#/projects/Created/features/first');
   assert.equal(await run(`return document.querySelector('.feature-head p').textContent`), 'First plan');
-  assert.deepEqual(await sidebarFeatures(), ['First', 'My new Feature!']);
+  assert.deepEqual(await sidebarFeatures(), ['My new Feature!', 'First']);
   assert.ok(existsSync(join(repos, 'Created-first/.git')));
   assert.equal(git('-C', 'Created-first', 'branch', '--show-current').trim(), 'first');
 });

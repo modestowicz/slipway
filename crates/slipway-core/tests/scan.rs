@@ -27,7 +27,7 @@ fn scans_open_merged_and_invalid_features() {
 
     r.feature("Example", "empty-meta", "  \n");
     r.feature("Example", "no-meta", "x");
-    // Newest worktree first; explicit times, so the order does not depend on clock resolution.
+    // Oldest worktree first; explicit times, so the order does not depend on clock resolution.
     created(&r, "Example-new-feature", 100);
     created(&r, "Example-empty-meta", 200);
     created(&r, "Example-no-meta", 300);
@@ -58,12 +58,12 @@ fn scans_open_merged_and_invalid_features() {
     let open: Vec<(&str, Option<&str>)> = p.features.iter().map(|f| (f.name.as_str(), f.error.as_deref())).collect();
     assert_eq!(
         open,
-        [("no-meta", Some("meta.md missing")), ("empty-meta", Some("meta.md is empty")), ("new-feature", None)]
+        [("new-feature", None), ("empty-meta", Some("meta.md is empty")), ("no-meta", Some("meta.md missing"))]
     );
 
     let titles: Vec<&str> = p.features.iter().map(|f| f.title.as_str()).collect();
-    assert_eq!(titles, ["No meta", "Empty meta", "Layout mode"]);
-    let f = &p.features[2];
+    assert_eq!(titles, ["Layout mode", "Empty meta", "No meta"]);
+    let f = &p.features[0];
     assert_eq!(f.description, "Layout mode toggle.");
     assert_eq!(f.path, r.path().join("Example-new-feature"));
     let phases: Vec<(&str, &str, Status, bool)> =
@@ -114,7 +114,7 @@ fn matches_gitdir_from_another_machine() {
 }
 
 #[test]
-fn sorts_open_features_newest_first() {
+fn sorts_open_features_oldest_first() {
     let r = Repos::new();
     r.project("Example", "");
     for name in ["a", "b", "c", "d", "e"] {
@@ -132,5 +132,5 @@ fn sorts_open_features_newest_first() {
 
     let p = scan_project(r.path(), "Example").unwrap().unwrap();
     let names: Vec<&str> = p.features.iter().map(|f| f.name.as_str()).collect();
-    assert_eq!(names, ["a", "c", "d", "b", "win", "e"]);
+    assert_eq!(names, ["b", "win", "c", "d", "a", "e"]);
 }

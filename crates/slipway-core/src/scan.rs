@@ -12,7 +12,7 @@ pub struct Project {
     pub name: String,
     pub description: String,
     pub path: PathBuf,
-    /// Features with a worktree and no folder in main's `backlog/`, newest worktree first, undated last, ties by name.
+    /// Features with a worktree and no folder in main's `backlog/`, oldest worktree first, undated last, ties by name.
     pub features: Vec<Feature>,
     /// Features with a folder in main's `backlog/`, by name.
     pub archive: Vec<Feature>,
@@ -88,8 +88,8 @@ fn read_project(repos: &Path, name: &str, dirs: &[(String, PathBuf)]) -> io::Res
         }
         features.push((created(&root, path), read_feature(feature, path, &path.join("backlog").join(feature))?));
     }
-    // `dirs` is sorted by name and the sort is stable, so ties keep the name order.
-    features.sort_by(|(a, _), (b, _)| b.cmp(a));
+    // Oldest first, undated last. `dirs` is sorted by name and the sort is stable, so ties keep the name order.
+    features.sort_by_key(|(created, _)| (created.is_none(), *created));
     let features = features.into_iter().map(|(_, f)| f).collect();
 
     Ok(Some(Project { name: name.to_string(), description, path: root, features, archive }))
