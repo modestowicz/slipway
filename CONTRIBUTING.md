@@ -79,7 +79,7 @@ Set the repo's Pages source to GitHub Actions.
 - A change of `VERSION` in `crates/slipway-link/src/lib.rs` needs a minor bump and a release right after the merge: until that release is published, [Pages](#pages) fails instead of deploying.
 
 1. `npm run version:set X.Y.Z`: sets `version` in `src-tauri/tauri.conf.json`, `package.json`, `package-lock.json`, the `Cargo.toml` of `src-tauri`, `crates/slipway-core`, `crates/slipway-link` and `phone/wasm`, and `Cargo.lock` (a new crate goes into the script's lists). Commit on `main`.
-2. On the Mac: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+2. On the Mac: `git push origin main && git tag vX.Y.Z && git push origin vX.Y.Z`.
 
 `.github/workflows/release.yml` builds the app on every platform and publishes a GitHub Release with `--generate-notes` plus `.github/release-notes.md` (how to open the unsigned apps). It fails when the tag is not `v` plus the `tauri.conf.json` version. To rebuild a release's assets, run the workflow by hand with its tag: it replaces the assets on the existing release (or creates it, so a rerun after a failed upload works). The assets have fixed names, and the product page links to them as `https://github.com/modestowicz/slipway/releases/latest/download/<name>`:
 

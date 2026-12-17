@@ -24,7 +24,7 @@ A typical flow:
 
 1. Create a feature in Slipway: give it a name and a description. Slipway creates the worktree and branch, writes the description to `backlog/<feature>/meta.md`, and adds instructions for the agent to the worktree's `CLAUDE.md`.
 2. Open the feature's terminal and ask the agent to plan the feature. It writes the plan as phase files, and asks you the questions it needs answered.
-3. Ask the agent to implement the plan. It works phase by phase: each phase moves across the board as the agent updates its status.
+3. Ask the agent to implement the plan, with your own workflow. Each phase moves across the board as the agent updates its status.
 4. When every phase is **Done**, click **Merge**. Slipway squashes the feature into one commit on `main` and removes its worktree and branch. The feature moves to the **Archive**.
 
 ## Install
@@ -179,10 +179,11 @@ Nothing is merged into `main`, and the feature does not go to the Archive: its `
 When Slipway creates a feature, or saves its description, it adds a block of instructions to `CLAUDE.md` in the feature's worktree (and creates the file if it is missing). The instructions tell the agent:
 
 - where the feature's backlog files are, and their format;
-- how to write a plan into them, and to commit it once you have answered all its questions;
-- how to implement the plan phase by phase, each with a documented result,
-- to end the plan with a security phase that checks all the feature's changes, in which each risk to the host machine (new dependencies, build scripts, network or file access outside the project) becomes a `WARNING:` line in `meta.md`;
-- to block a phase on a problem it cannot fix or a decision only you can make.
+- what the four statuses mean, and to keep each phase's status current;
+- to write a phase's result under `## Result`, and the reason it is blocked under `## Blocked`, in its phase file;
+- where a plan lives: decisions and open questions in `meta.md`, one phase file per phase.
+
+How phases are implemented, reviewed and committed is not in the block: it is up to your own instructions, such as your global `CLAUDE.md` or a skill.
 
 The block runs from a `<!-- slipway -->` line to a `<!-- /slipway -->` line, and is added only once. To have it added again, delete the whole block. The block is not feature-specific: it is committed with the feature, so features created from `main` after the merge already have it. A symlinked `CLAUDE.md` is followed only when its real path is inside the feature's worktree: Slipway refuses to write through a link that points outside it, or through a broken link.
 

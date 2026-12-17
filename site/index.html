@@ -48,7 +48,7 @@
       <ol class="steps">
         <li class="todo"><h3>Create a feature</h3><p>Give it a name and a description. Slipway creates the worktree and branch, and adds instructions for the agent to its <code>CLAUDE.md</code>.</p></li>
         <li class="inprogress"><h3>The agent plans</h3><p>In the feature's terminal, ask the agent to plan. It writes one markdown file per phase and asks you what it needs to know.</p></li>
-        <li class="blocked"><h3>The agent implements</h3><p>It works phase by phase. Each phase moves across the board as the agent updates its status, and blocks when it needs you.</p></li>
+        <li class="blocked"><h3>The agent implements</h3><p>It follows your own workflow. Each phase moves across the board as the agent updates its status, and blocks when it needs you.</p></li>
         <li class="done"><h3>Merge</h3><p>When every phase is done, click <b>Merge</b>. Slipway squashes the feature into one commit on <code>main</code> and removes the worktree.</p></li>
       </ol>
     </section>
@@ -61,7 +61,7 @@
           <li><h3>Terminal per feature</h3><p>Run your agent, such as <code>claude</code>, in each worktree. It keeps running while you look at other features.</p></li>
           <li><h3>Phone control</h3><p>Pair a phone to follow features, create them, merge them and type in their terminals, end-to-end encrypted over <a href="https://iroh.computer">iroh</a>.</p></li>
           <li><h3>Squash merge</h3><p>One click turns a finished feature into one commit on <code>main</code>, with git's own safety checks.</p></li>
-          <li><h3>Agent instructions</h3><p>Every feature gets instructions in <code>CLAUDE.md</code>: how to plan, implement, get a review and commit, phase by phase.</p></li>
+          <li><h3>Agent instructions</h3><p>Every feature gets instructions in <code>CLAUDE.md</code>: the backlog format, the phase statuses and where the plan lives. How the agent implements, reviews and commits stays up to you.</p></li>
         </ul>
         <picture class="shot">
           <source srcset="img/terminal-dark.png" media="(prefers-color-scheme: dark)">
