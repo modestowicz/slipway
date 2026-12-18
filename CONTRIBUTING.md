@@ -47,7 +47,7 @@ npm run build:phone                                       # cargo (profile `phon
 Debian's `binaryen` (108) is too old: its output does not load. The JS API (`phone/pkg/slipway_phone.d.ts`), all async, errors reject with a string:
 
 - `generateKey()`: a new 32-byte phone key.
-- `connect(key, addrOrTicket, name?)`: with a pairing ticket (from `#pair=`) pairs as `name`; with a stored address connects as a paired phone. Resolves with a `Session`; `session.address` is the desktop address to store.
+- `connect(key, addrOrTicket, name?)`: with a pairing ticket (from `#pair=`) pairs as `name`; with a stored address connects as a paired phone. Resolves with a `Session`; `session.address` is the desktop address to store. Rejects with `desktop not reachable` when the dial and hello take over 15 s (`CONNECT_TIMEOUT`).
 - `session.call(cmd, args)` (JSON args; a function or symbol rejects), `session.onEvent(callback)` (`{event, payload}`, or `{event: "lagged"}` when events were lost: fetch the view again; each call opens its own subscription), `session.onClose(callback)` (the reason, such as `unpaired`), `session.close()`.
 - Call `session.close()` before connecting again or dropping a session: each `connect` binds its own endpoint with the key, and freeing a session does not close its connection.
 - `session.terminal(project, feature, cols, rows, onData)`: a `Terminal` with `write(Uint8Array)`, `resize(cols, rows)`, `close()` (detaches) and `exited` (the exit code, or `null` when detached or disconnected).

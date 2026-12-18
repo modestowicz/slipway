@@ -309,3 +309,15 @@ fn pairing_check() {
     assert!(!p.check("zz"));
     assert!(!Pairing { secret: SECRET, expires: Instant::now() }.check(&"09".repeat(16)));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gives_up_on_a_desktop_that_does_not_answer() {
+    // A UDP socket that never replies: the dial stalls, as with an offline desktop.
+    let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let id = Endpoint::builder(presets::Minimal).bind().await.unwrap().id();
+    let addr = EndpointAddr::new(id).with_ip_addr(silent.local_addr().unwrap());
+    let start = Instant::now();
+    let result = Client::connect(&phone().await, addr, None, None).await;
+    assert_eq!(result.err().unwrap(), "desktop not reachable");
+    assert!(start.elapsed() < CONNECT_TIMEOUT + Duration::from_secs(5));
+}

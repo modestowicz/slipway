@@ -41,14 +41,18 @@ let retryTimer;
 let connecting = false;
 // Set by a protocol version error: retrying does not help.
 let outdated = false;
+// A connect failed since the last connection, for the offline screen.
+let offlineFailed = false;
 
 async function connect() {
   clearTimeout(retryTimer);
   if (!paired || connecting || outdated || api.isConnected()) return;
   connecting = true;
+  offlineState();
   try {
     await api.connect();
     retries = 0;
+    offlineFailed = false;
     showBanner(null);
     load();
   } catch (reason) {
@@ -56,6 +60,7 @@ async function connect() {
     await closed(reason);
   } finally {
     connecting = false;
+    offlineState();
     hideSplash();
   }
 }
@@ -81,11 +86,13 @@ async function closed(reason) {
     pairError = reason === 'unpaired' ? 'This phone was unpaired on the desktop.' : reason;
     return load();
   }
+  offlineFailed = true;
+  offlineState();
   if (/protocol version/.test(reason)) {
     outdated = true;
-    return showBanner('Update Slipway on the desktop, or reload the app');
+    return showBanner('Update Slipway on your computer, then reload this app.');
   }
-  showBanner('Desktop offline, retrying');
+  showBanner('Can\'t reach your computer. Trying again…');
   retryTimer = setTimeout(connect, BACKOFF[Math.min(retries++, BACKOFF.length - 1)] * 1000);
   // The open screen shows its last data; the terminal reattaches once connected again.
   if (term) {
@@ -99,7 +106,8 @@ api.onClose(closed);
 
 let loadSeq = 0;
 // `<hash>\n<data>` of the screen shown, so a change event that changes nothing does not reset scroll or a form.
-let shownKey = '';
+// `none` when no hash's screen is shown: not `''`, which is the start URL's hash and would match it.
+let shownKey = 'none';
 
 async function load() {
   const seq = ++loadSeq;
@@ -130,7 +138,7 @@ async function load() {
   if (!api.isConnected()) {
     // Another screen's content stays up only for its own hash.
     if (shownKey.split('\n')[0] !== location.hash && shownKey !== `offline:${location.hash}`) {
-      main.replaceChildren(h('p', { class: 'empty' }, 'Connecting to the desktop…'));
+      renderOffline();
       // Not the hash's own key: once connected, the skeleton replaces this.
       shownKey = `offline:${location.hash}`;
     }
@@ -163,6 +171,38 @@ async function load() {
       main.append(h('p', { class: 'empty' }, `Could not load: ${message(err)}`));
     }
   }
+}
+
+// Paired, not connected, and no data of this hash yet: what is going on and what to check.
+// Plain text, styled like a feature description; the banner says that it keeps trying.
+function renderOffline() {
+  render([
+    top(logo(), '', 'Slipway'),
+    h('div', { class: 'markdown' },
+      h('h2', { id: 'offline-state', role: 'status' }),
+      h('p', { id: 'offline-intro' }),
+      h('ul', { id: 'offline-hints' },
+        h('li', {}, 'Slipway is open on your computer.'),
+        h('li', {}, 'Your computer is awake and online. Turn on ', h('b', {}, 'Keep awake'), ' in Slipway so it doesn\'t go to sleep.'),
+        h('li', {}, 'Your phone is online.'))),
+  ]);
+  offlineState();
+}
+
+// Updates the offline screen in place, if shown, from `offlineFailed` and `outdated`.
+function offlineState() {
+  const state = $('offline-state');
+  if (!state) return;
+  if (outdated) {
+    state.textContent = 'Slipway needs an update';
+    $('offline-intro').textContent = 'The app on your phone and Slipway on your computer are different versions. Update Slipway on your computer, then reload this app.';
+  } else {
+    // Stays up through the automatic retries once one try failed.
+    state.textContent = offlineFailed ? 'Can\'t reach your computer' : 'Connecting to your computer…';
+    $('offline-intro').textContent = offlineFailed ? 'Please check that:' : 'If this takes a while, check that:';
+  }
+  // The computer was reached: the hints do not help.
+  $('offline-hints').hidden = outdated;
 }
 
 function render(children) {
@@ -488,7 +528,7 @@ let stopScan = () => {};
 
 function renderSetup() {
   hideSplash();
-  shownKey = '';
+  shownKey = 'none';
   closeTerminal();
   const ticket = pairTicket(location.hash);
   if (!standalone && !inBrowser && !paired) return renderInstall();
@@ -622,7 +662,7 @@ function renderTerminal({ project, feature }) {
   const key = `${project}/${feature}`;
   if (term?.key !== key) {
     closeTerminal();
-    shownKey = '';
+    shownKey = 'none';
     const xterm = new Terminal({ cursorBlink: true, fontFamily: "ui-monospace, 'SF Mono', Menlo, monospace", fontSize: 13 });
     const fit = new FitAddon.FitAddon();
     xterm.loadAddon(fit);

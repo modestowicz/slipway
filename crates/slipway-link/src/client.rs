@@ -6,6 +6,9 @@ use serde_json::Value;
 
 use crate::{ALPN, Frame, Request, Resize, VERSION, err, read_frame, unreply, write_data, write_json};
 
+/// How long `Client::connect` waits for the dial and the hello before it gives up.
+pub const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// A connection to the desktop that has said hello.
 pub struct Client {
     conn: Connection,
@@ -13,18 +16,21 @@ pub struct Client {
 
 impl Client {
     /// Connects and says hello: with the ticket's `secret` (and a device `name`) to pair, without it as a paired
-    /// phone.
+    /// phone. Fails with `desktop not reachable` after `CONNECT_TIMEOUT`: an offline desktop can stall the dial.
     pub async fn connect(
         endpoint: &Endpoint,
         addr: EndpointAddr,
         secret: Option<[u8; 16]>,
         name: Option<&str>,
     ) -> Result<Client, String> {
-        let conn = endpoint.connect(addr, ALPN).await.map_err(err)?;
-        let client = Client { conn };
-        let secret = secret.map(|s| data_encoding::HEXLOWER.encode(&s));
-        client.request(&Request::Hello { version: VERSION, secret, name: name.map(str::to_string) }).await?;
-        Ok(client)
+        let hello = async {
+            let conn = endpoint.connect(addr, ALPN).await.map_err(err)?;
+            let client = Client { conn };
+            let secret = secret.map(|s| data_encoding::HEXLOWER.encode(&s));
+            client.request(&Request::Hello { version: VERSION, secret, name: name.map(str::to_string) }).await?;
+            Ok(client)
+        };
+        n0_future::time::timeout(CONNECT_TIMEOUT, hello).await.map_err(|_| "desktop not reachable".to_string())?
     }
 
     /// Calls an allowlisted desktop command.

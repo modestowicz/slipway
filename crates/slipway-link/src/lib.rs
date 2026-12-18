@@ -20,7 +20,7 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-pub use client::{Client, Events, Output, TerminalInput, TerminalOutput};
+pub use client::{CONNECT_TIMEOUT, Client, Events, Output, TerminalInput, TerminalOutput};
 // Only for its `wasm_js` feature.
 #[cfg(target_family = "wasm")]
 use getrandom as _;

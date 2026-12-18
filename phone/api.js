@@ -49,7 +49,8 @@ export async function pair(ticket, name) {
   start(s);
 }
 
-// Connects to the stored desktop address. Rejects with the reason, as `onClose` gets it.
+// Connects to the stored desktop address. Rejects with the reason, as `onClose` gets it, or `desktop not reachable`
+// after 15 s.
 export async function connect() {
   await ready;
   const { key, address } = await getPairing();
