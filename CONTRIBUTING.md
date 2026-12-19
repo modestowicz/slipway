@@ -142,7 +142,7 @@ The app watches `backlog/` in each folder of the repos folder recursively, a fol
 
 ### Terminal
 
-The process runs in a PTY in the feature worktree with `TERM=xterm-256color`: on macOS and Linux as `$SHELL -l -i -c '<command>'` (falling back to `/bin/sh`); on Windows as `cmd /c <command>` through ConPTY. The command is the user's own config, so unlike git it runs through a shell on purpose.
+The process runs in a PTY in the feature worktree (feature `""`: the project's main worktree, refused for phones) with `TERM=xterm-256color`: on macOS and Linux as `$SHELL -l -i -c '<command>'` (falling back to `/bin/sh`); on Windows as `cmd /c <command>` through ConPTY. The command is the user's own config, so unlike git it runs through a shell on purpose.
 
 ### Git
 
@@ -163,7 +163,7 @@ The Archive tab saves only the project. A feature's saved feature, phase and exp
 
 ### URL routes
 
-`#/projects/<name>/features/<name>` and `#/projects/<name>/archive/<name>`. `#/projects/<name>` selects the last open feature shown in the project (the first one if there is none), `#/projects/<name>/archive` the first merged one (the newest).
+`#/projects/<name>/features/<name>` and `#/projects/<name>/archive/<name>`. `#/projects/<name>` selects the last open feature shown in the project (the first one if there is none), `#/projects/<name>/archive` the first merged one (the newest). `#/projects/<name>/main` shows the main worktree's terminal; it is not saved as the last feature.
 
 ### Commands
 
@@ -179,7 +179,7 @@ Callable from the devtools console with `window.__TAURI__.core.invoke(name, args
 | `set_last_feature` | `project, feature` | saves the feature the project opens on |
 | `set_open_phase` | `project, feature, phase` | saves the open phase's file name for the feature; null removes it |
 | `set_description_expanded` | `project, feature, expanded` | saves whether the feature's description is expanded |
-| `terminal_open` | `project, feature, cols, rows, onData` | starts the process unless one runs for this feature, and streams its output as raw bytes (`ArrayBuffer`) to the `onData` channel, replacing an earlier channel. A UI reattaching to a running process first gets the last 256 KiB of output. The PTY takes the size of the last active viewer (the last to attach, resize or type). The exit code note comes last on the channel. Returns the process id |
+| `terminal_open` | `project, feature, cols, rows, onData` | starts the process unless one runs for this feature (`""`: the project's main worktree, the other terminal commands take it too), and streams its output as raw bytes (`ArrayBuffer`) to the `onData` channel, replacing an earlier channel. A UI reattaching to a running process first gets the last 256 KiB of output. The PTY takes the size of the last active viewer (the last to attach, resize or type). The exit code note comes last on the channel. Returns the process id |
 | `terminal_write` | `project, feature, data` | sends input bytes (an array of numbers) to the process; makes the UI the active viewer first, resizing the PTY to its size |
 | `terminal_resize` | `project, feature, cols, rows` | stores the UI's terminal size, and resizes the PTY if the UI is the last active viewer |
 | `create_project` | `name, description` | path of the repo; adopts an existing clean git repo on `main`, error otherwise |

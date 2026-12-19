@@ -67,7 +67,7 @@ To run it without installing: `npm run tauri dev`.
 
 ### Window and sidebar
 
-The sidebar runs the full window height. Its top row and the main area's top row are the window's title bar: drag their empty space to move the window, and double-click it to maximize. The sidebar's top row holds the Slipway logo, the **Keep awake** button (coffee cup icon, see [Keep awake](#keep-awake)), the **Phone** button (phone icon, see [Phone](#phone)) and the **Preferences** button (sliders icon). On macOS, the native window buttons are at its left end and the logo is in a row below them. On Windows and Linux, the window buttons (minimize, maximize, close) are at the right end of the main area's top row, next to the feature title and the **Backlog** / **Terminal** switch.
+The sidebar runs the full window height. Its top row and the main area's top row are the window's title bar: drag their empty space to move the window, and double-click it to maximize. The sidebar's top row holds the Slipway logo, the **Keep awake** button (coffee cup icon, see [Keep awake](#keep-awake)), the **Phone** button (phone icon, see [Phone](#phone)) and the **Preferences** button (sliders icon). On macOS, the native window buttons are at its left end and the logo is in a row below them. On Windows and Linux, the window buttons (minimize, maximize, close) are at the right end of the main area's top row, next to the feature title and the **Backlog** / **Terminal** switch (or **Restart** in the main worktree's terminal).
 
 Below the logo is the project picker with the **New project** button (`+`). The sidebar and the title bar stay in place while the board scrolls.
 
@@ -87,7 +87,7 @@ Click **Preferences** in the sidebar, or press Cmd+, on macOS and Ctrl+, elsewhe
 
 The sidebar has two tabs:
 
-- **Backlog**: the **New feature** button and the open features, with their worktree paths, oldest first: by the time their worktree was created. A dot shows each feature's status: blocked if the feature or any phase is invalid or any phase is blocked, else in progress if any phase is, done if all are, else to do.
+- **Backlog**: the **Main worktree** button (see [Terminal](#terminal)), the **New feature** button and the open features, with their worktree paths, oldest first: by the time their worktree was created. A dot shows each feature's status: blocked if the feature or any phase is invalid or any phase is blocked, else in progress if any phase is, done if all are, else to do.
 - **Archive**: the merged features, with their phase counts, newest first: by the latest commit to their `backlog/<feature>/` folder on `main`.
 
 ### Feature board
@@ -124,6 +124,8 @@ Each project can have a terminal command, set in **Preferences** (clear the fiel
 - Slipway keeps the last 256 KiB of output. After a window reload, **Terminal** reattaches to the running process and replays it, so the earlier screen shows again.
 - When the process exits, the terminal shows the exit code. Click **Terminal** to start a new process.
 - All processes are stopped when Slipway quits.
+
+The **Main worktree** button, above **New feature** in the sidebar's **Backlog** tab, opens a terminal in the project's own folder, on `main`: for quick checks, or talks with the agent that are not about a feature. It runs the project's terminal command, with no board and no **Backlog** / **Terminal** switch. The project has one such process, kept like a feature's while you look at features or other projects; merging or removing a feature does not touch it. When it exits, click **Restart** in the title bar to start a new one. The `CLAUDE.md` block tells the agent not to follow the backlog workflow there (see [Agent instructions](#agent-instructions)). The phone does not offer it.
 
 ### Keep awake
 
@@ -183,10 +185,11 @@ When Slipway creates a feature, or saves its description, it adds a block of ins
 - what the four statuses mean, and to keep each phase's status current;
 - to write a phase's result under `## Result`, and the reason it is blocked under `## Blocked`, in its phase file;
 - where a plan lives: decisions and open questions in `meta.md`, one phase file per phase.
+- that in the project's main worktree (its own folder, whatever branch it has checked out) there is no feature: the backlog workflow does not apply there, and backlog files are left alone unless asked.
 
 How phases are implemented, reviewed and committed is not in the block: it is up to your own instructions, such as your global `CLAUDE.md` or a skill.
 
-The block runs from a `<!-- slipway -->` line to a `<!-- /slipway -->` line, and is added only once. To have it added again, delete the whole block. The block is not feature-specific: it is committed with the feature, so features created from `main` after the merge already have it. A symlinked `CLAUDE.md` is followed only when its real path is inside the feature's worktree: Slipway refuses to write through a link that points outside it, or through a broken link.
+The block runs from a `<!-- slipway -->` line to a `<!-- /slipway -->` line, and is added only once. To have it added again, delete the whole block. The block is not feature-specific: it is committed with the feature, so features created from `main` after the merge already have it. Slipway never writes the block to `main` itself: `main` gets it, with its rule for the main worktree, through a feature merge. A project whose `main` already has an older block keeps it, since new features copy it and the block is added only once: run **Restore agent workflow settings** in Preferences, then merge a feature, to bring the new block to `main`. A symlinked `CLAUDE.md` is followed only when its real path is inside the feature's worktree: Slipway refuses to write through a link that points outside it, or through a broken link.
 
 To get the current default block after a Slipway update, or to undo your edits to it, use **Restore agent workflow settings** in [Preferences](#preferences).
 

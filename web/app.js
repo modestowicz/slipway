@@ -11,7 +11,7 @@ if (mac) {
 }
 $('preferences').title = `Preferences (${mac ? '⌘,' : 'Ctrl+,'})`;
 
-const state = { repoDir: null, projects: [], project: null, tab: 'board', features: [], feature: null, archive: [] };
+const state = { repoDir: null, projects: [], project: null, tab: 'board', main: false, features: [], feature: null, archive: [] };
 let loadSeq = 0;
 let loadedKey = '';
 
@@ -29,6 +29,7 @@ const ICONS = {
 // Valid names need no URL encoding: [A-Za-z0-9._-] only.
 const projectHash = name => `#/projects/${name}`;
 const featureHash = (project, feature) => `${projectHash(project)}/features/${feature}`;
+const mainHash = project => `${projectHash(project)}/main`;
 const archiveHash = (project, feature) => `${projectHash(project)}/archive${feature ? `/${feature}` : ''}`;
 
 function go(hash = '') {
@@ -90,6 +91,8 @@ async function attachTerminal(project, feature) {
     t.running = false;
     t.exited = true;
     t.term.write(`\r\n[could not start: ${message(err)}]\r\n`);
+    // The shown main terminal gets its Restart button, as on an exit.
+    if (feature === '' && state.main && state.project?.name === project) render();
   }
 }
 
@@ -114,7 +117,17 @@ api.onTerminalExit(({ project, feature, id }) => {
   if (!t || (t.id !== null && t.id !== id)) return;
   t.running = false;
   t.exited = true;
+  // The shown main terminal gets its Restart button.
+  if (feature === '' && state.main && state.project?.name === project) render();
 });
+
+// The main worktree's terminal is feature `''`. Starts a new process after an exit.
+function restartMainTerminal() {
+  const t = terminals.get(featureKey(state.project.name, ''));
+  if (t) t.exited = false;
+  render();
+  queueMicrotask(() => terminalFor(state.project.name, '').term.focus());
+}
 
 let errorTimer;
 function showError(message) {
@@ -132,8 +145,8 @@ const message = err => (err instanceof Error ? err.message : String(err));
 async function load() {
   const seq = ++loadSeq;
   try {
-    const [, pname, archive, aname, fname] = /^#\/projects\/([^/]+)(?:(\/archive)(?:\/([^/]+))?|\/features\/([^/]+))?$/.exec(location.hash) ?? [];
-    const next = { repoDir: await api.getRepoDir(), projects: [], project: null, tab: archive ? 'archive' : 'board', features: [], feature: null, archive: [] };
+    const [, pname, archive, aname, fname, main] = /^#\/projects\/([^/]+)(?:(\/archive)(?:\/([^/]+))?|\/features\/([^/]+)|(\/main))?$/.exec(location.hash) ?? [];
+    const next = { repoDir: await api.getRepoDir(), projects: [], project: null, tab: archive ? 'archive' : 'board', main: false, features: [], feature: null, archive: [] };
     if (next.repoDir) {
       next.projects = await api.listProjects();
       next.project = next.projects.find(p => p.name === pname) ?? next.projects.find(p => p.last) ?? next.projects[0] ?? null;
@@ -145,6 +158,11 @@ async function load() {
       hash = archiveHash(next.project.name, next.feature?.name);
     } else if (next.project) {
       next.features = await api.listFeatures(next.project.name);
+      next.main = !!main && next.project.name === pname;
+    }
+    if (next.main) {
+      hash = mainHash(next.project.name);
+    } else if (next.project && next.tab === 'board') {
       // A feature name from the hash counts only in the project it was linked from.
       const summary = (next.project.name === pname && next.features.find(f => f.name === fname))
         || next.features.find(f => f.name === next.project.last_feature) || next.features[0];
@@ -205,11 +223,16 @@ async function pickRepoDir(onError = showError) {
   }
 }
 
-// The worktree folder a new feature gets, with the repos folder's own separator.
-function worktreePath(project, name) {
+// A folder in the repos folder, with the repos folder's own separator.
+function repoPath(folder) {
   const sep = state.repoDir.includes('\\') ? '\\' : '/';
-  return `${state.repoDir.replace(/[\\/]+$/, '')}${sep}${project}-${name}`;
+  return `${state.repoDir.replace(/[\\/]+$/, '')}${sep}${folder}`;
 }
+
+// The worktree folder a new feature gets.
+const worktreePath = (project, name) => repoPath(`${project}-${name}`);
+// The project's main worktree.
+const mainPath = project => repoPath(project);
 
 // One form for a new project and a new feature; the feature form takes a free-text name and shows the worktree path derived from it.
 function openCreate(kind) {
@@ -364,8 +387,9 @@ async function openPreferences() {
       if (commandChanged) {
         await load();
         // From Set terminal command: the terminal now runs, so typing goes to it.
-        if (state.feature && terminalShown.has(featureKey(project, state.feature.name)) && state.project?.terminal_command) {
-          queueMicrotask(() => terminals.get(featureKey(project, state.feature.name))?.term.focus());
+        const shown = state.main ? '' : state.feature && terminalShown.has(featureKey(project, state.feature.name)) ? state.feature.name : null;
+        if (shown !== null && state.project?.terminal_command) {
+          queueMicrotask(() => terminals.get(featureKey(project, shown))?.term.focus());
         }
       }
     } catch (err) {
@@ -383,7 +407,7 @@ async function openPreferences() {
       h('div', { class: 'repo-row' }, dir,
         h('button', { type: 'button', id: 'repo-dir', onclick: changeRepoDir }, 'Change'))),
     command && h('label', {}, h('span', {}, `Terminal command for ${project}`), command,
-      h('small', { class: 'hint' }, 'Runs in the feature\'s worktree, for example ', h('code', {}, 'claude'))),
+      h('small', { class: 'hint' }, 'Runs in the feature\'s worktree or the main worktree, for example ', h('code', {}, 'claude'))),
     restoreField,
     error,
     h('div', { class: 'actions' },
@@ -567,7 +591,7 @@ function openRemove() {
 let projectOptionsKey = '';
 // The feature the last render showed, so a focused button is restored only on the same feature.
 let renderedKey = '';
-const viewKey = () => (state.project && state.feature ? phaseKey() : '');
+const viewKey = () => (state.project && state.main ? `main:${state.project.name}` : state.project && state.feature ? phaseKey() : '');
 
 function render() {
   // A re-render moves the terminal element, which drops its focus: give it back.
@@ -590,6 +614,10 @@ function render() {
   } else if (focused?.id && sameView) {
     // A rebuilt button, such as the view switch or New feature.
     $(focused.id)?.focus();
+  }
+  // Opening the main view, from the sidebar or a reload: typing goes to its terminal.
+  if (state.main && !sameView && state.project.terminal_command) {
+    queueMicrotask(() => terminalFor(state.project.name, '').term.focus());
   }
 }
 
@@ -623,6 +651,8 @@ function renderSidebar() {
       h('a', { href: projectHash(project.name), class: archived ? '' : 'selected', ...(!archived && { 'aria-current': 'page' }) }, 'Backlog'),
       h('a', { href: archiveHash(project.name), class: archived ? 'selected' : '', ...(archived && { 'aria-current': 'page' }) }, 'Archive')),
     ...(archived ? [] : [
+      h('button', { type: 'button', id: 'main-worktree', class: 'primary', title: mainPath(project.name), ...(state.main && { 'aria-current': 'page' }), onclick: () => go(mainHash(project.name)) },
+        icon(ICONS.terminal), 'Main worktree'),
       h('button', { type: 'button', id: 'new-feature', class: 'primary', onclick: () => openCreate('feature') }, icon(ICONS.plus), 'New feature'),
       h('h2', { class: 'sidebar-label' }, 'Features')]),
     h('ul', { class: 'features' }, archived
@@ -642,7 +672,7 @@ function renderMain() {
   if (!project) {
     return $('content').replaceChildren(h('div', { class: 'empty' }, h('p', {}, `No projects in ${repoDir}.`)));
   }
-  $('content').replaceChildren(...renderBoard());
+  $('content').replaceChildren(...(state.main ? renderMainTerminal() : renderBoard()));
 }
 
 function renderBoard() {
@@ -663,11 +693,7 @@ function renderBoard() {
       h('button', { type: 'button', id: 'edit-description', onclick: openEditDescription }, icon(ICONS.edit), 'Edit description'),
       h('button', { type: 'button', id: 'merge-feature', onclick: openMerge, disabled: !!mergeBlocker(feature), title: mergeBlocker(feature) ?? '' }, icon(ICONS.merge), 'Merge'),
       h('button', { type: 'button', id: 'remove-feature', onclick: openRemove }, icon(ICONS.remove), 'Remove')));
-  if (terminal && !project.terminal_command) {
-    return [head, h('div', { class: 'empty' },
-      h('p', {}, 'No terminal command for ', h('code', {}, project.name), '.'),
-      h('button', { type: 'button', id: 'set-terminal-command', class: 'primary', onclick: () => openPreferences().then(() => $('terminal-command')?.focus()) }, 'Set terminal command'))];
-  }
+  if (terminal && !project.terminal_command) return [head, noTerminalCommand(project)];
   if (terminal) {
     const t = terminalFor(project.name, feature.name);
     queueMicrotask(() => attachTerminal(project.name, feature.name));
@@ -688,6 +714,25 @@ function renderBoard() {
       h('div', { class: 'board', inert: !!phase }, columns().map((status, i) => renderColumn(status, i, at))),
       h('section', { class: 'phase-detail', inert: !phase }, phase && renderPhaseDetail(phase))),
   ];
+}
+
+function noTerminalCommand(project) {
+  return h('div', { class: 'empty' },
+    h('p', {}, 'No terminal command for ', h('code', {}, project.name), '.'),
+    h('button', { type: 'button', id: 'set-terminal-command', class: 'primary', onclick: () => openPreferences().then(() => $('terminal-command')?.focus()) }, 'Set terminal command'));
+}
+
+// The main worktree: no feature, so no board, only its terminal.
+function renderMainTerminal() {
+  const { project } = state;
+  const t = terminals.get(featureKey(project.name, ''));
+  $('main-title').replaceChildren(
+    h('h2', {}, 'Main worktree'),
+    t?.exited ? h('button', { type: 'button', id: 'restart-terminal', onclick: restartMainTerminal }, icon(ICONS.terminal), 'Restart') : '');
+  const head = h('div', { class: 'feature-head' }, h('code', {}, mainPath(project.name)));
+  if (!project.terminal_command) return [head, noTerminalCommand(project)];
+  queueMicrotask(() => attachTerminal(project.name, ''));
+  return [head, terminalFor(project.name, '').el];
 }
 
 // The phase whose details replace the columns: `{key, file}` with `phaseKey()`, or null.

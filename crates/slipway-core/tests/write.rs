@@ -25,6 +25,7 @@ fn instructions_are_added_once() {
     let created = fs::read_to_string(r.path().join("CLAUDE.md")).unwrap();
     assert!(created.starts_with("<!-- slipway -->\n## Backlog"));
     assert!(created.ends_with("not here.\n<!-- /slipway -->\n"));
+    assert!(INSTRUCTIONS.contains("In the project's main worktree"));
     add_instructions(r.path()).unwrap();
     assert_eq!(fs::read_to_string(r.path().join("CLAUDE.md")).unwrap(), created);
 

@@ -992,6 +992,53 @@ test('a terminal scrolled to the middle shows the same lines after switching fea
   assert.equal(await run(`return ${rows}`), before);
 });
 
+const mainButton = `return document.getElementById('main-worktree')`;
+
+test('Main worktree opens a terminal in the project folder', async () => {
+  await run(`document.getElementById('main-worktree').click()`);
+  await untilScreen('ready');
+  const lines = await screen();
+  assert.ok(lines.includes(join(repos, 'Example')));
+  assert.ok(!lines.includes(join(repos, 'Example-new-feature')));
+  assert.equal(await run(`return document.querySelector('.board')`), null);
+  assert.equal(await run(`return document.getElementById('show-terminal')`), null);
+  assert.equal(await run(`return document.querySelector('.main-bar h2').textContent`), 'Main worktree');
+  assert.match(await run(`return location.hash`), /\/main$/);
+  assert.equal(await run(`${mainButton}.getAttribute('aria-current')`), 'page');
+  assert.equal(await run(`return document.querySelector('.features li.selected')`), null);
+  // Opening the view focuses its terminal.
+  assert.ok(await run(`return document.activeElement?.closest('.terminal') !== null`));
+});
+
+test('the main terminal keeps running across features, and Restart starts a new process after an exit', async () => {
+  await type('main', ENTER);
+  await untilScreen('main', 2);
+  await navigate('#/projects/Example/features/new-feature');
+  await featureShown('New feature');
+  await run(`document.getElementById('main-worktree').click()`);
+  await untilScreen('main', 2);
+  assert.equal(await run(`return document.getElementById('restart-terminal')`), null);
+  await type([CTRL, 'd']);
+  await untilScreen('[process exited with code 3]');
+  await until(`return document.getElementById('restart-terminal')`);
+  await run(`document.getElementById('restart-terminal').click()`);
+  await untilScreen('ready', 2);
+  assert.equal(await run(`return document.getElementById('restart-terminal')`), null);
+});
+
+test('a reload on the Main worktree view stays on it', async () => {
+  await run('window.oldPage = true');
+  await reload();
+  await until(`return !window.oldPage && document.querySelector('#main-worktree[aria-current=page]') && document.querySelector('.terminal')`);
+  assert.match(await run(`return location.hash`), /\/main$/);
+});
+
+test('the Archive tab has no Main worktree item', async () => {
+  await sidebarTab('Archive');
+  await until(`return document.querySelector('.sidebar-tabs a.selected')?.textContent === 'Archive'`);
+  assert.equal(await run(mainButton), null);
+});
+
 test('Edit description adds the derived name heading to a meta.md without one', async () => {
   await navigate('#/projects/Example/features/new-feature');
   // With a terminal open from the tests above, back to the backlog, where Edit description is.

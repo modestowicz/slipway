@@ -241,6 +241,10 @@ impl Handler for PhoneHandler {
         rows: u16,
         output: terminal::Sender,
     ) -> Result<(u64, Box<dyn TerminalHandle>), String> {
+        // `""` is the main worktree's terminal, which the phone does not offer.
+        if feature.is_empty() {
+            return Err("unknown feature".into());
+        }
         let viewer = NEXT_VIEWER.fetch_add(1, Ordering::Relaxed);
         let (project, feature) = (project.to_string(), feature.to_string());
         let id = terminal::attach(&self.0, project.clone(), feature.clone(), viewer, cols, rows, output)?;

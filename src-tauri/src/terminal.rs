@@ -1,4 +1,5 @@
-//! Feature terminals: one process in a PTY per feature, shared by several viewers.
+//! Feature terminals: one process in a PTY per feature, shared by several viewers. Feature `""` is the
+//! project's main worktree.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
@@ -74,7 +75,7 @@ impl Terminal {
     }
 }
 
-/// Running terminals by `(project, feature)`.
+/// Running terminals by `(project, feature)`; `(project, "")` is the main worktree's.
 #[derive(Default)]
 pub struct Terminals(Mutex<HashMap<(String, String), Terminal>>);
 
@@ -140,7 +141,8 @@ pub fn attach(
         .terminal_commands
         .remove(project)
         .ok_or_else(|| format!("no terminal command for {project}"))?;
-    let path = find_feature(app, project, feature)?.path;
+    let path =
+        if feature.is_empty() { crate::project(app, project)?.path } else { find_feature(app, project, feature)?.path };
 
     let pair = native_pty_system().openpty(pty_size(cols, rows)).map_err(|e| e.to_string())?;
     let mut cmd = shell_command(&command);

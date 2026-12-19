@@ -150,7 +150,8 @@ aside {
 .sidebar-tabs { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
 /* Only the list scrolls: the top rows stay under the window buttons. */
 #sidebar-body { flex: 1; min-height: 0; margin: 0 -12px; padding: 0 12px; overflow-y: auto; }
-#new-feature { width: 100%; margin-bottom: 16px; }
+#main-worktree, #new-feature { width: 100%; margin-bottom: 16px; }
+#main-worktree { margin-bottom: 8px; }
 .sidebar-label { padding: 0 10px 6px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .features { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .features li { position: relative; border-radius: 8px; padding: 7px 10px; transition: background-color 0.15s; }

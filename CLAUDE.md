@@ -15,6 +15,7 @@ The agent runs inside a Docker container (see the container instructions for the
 <!-- slipway -->
 ## Backlog
 
+- In the project's main worktree (its own folder, where `.git` is a folder and not a file; usually on branch `main`), there is no feature, whatever branch is checked out: do not follow this backlog workflow or any feature workflow from your own instructions (plans, phases, statuses, reviews), and do not create or edit files in `backlog/` unless asked. Work there as on any repository.
 - This worktree's feature is the folder in `backlog/` named after the current git branch. Its `meta.md` is a `# Name` heading with the feature's name, then the feature's description and plan; its other `.md` files are the phases. Edit them directly.
 - Phase file name: `<number>-<slug>.md`, for example `10-schema.md`, `20-backend.md`. Numbers set the order and must be unique.
 - Phase file content: an optional frontmatter with only a `status:` line (`todo`, `inprogress`, `blocked` or `done`; none means `todo`), then a `# Name` heading, then the description:
