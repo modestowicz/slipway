@@ -348,7 +348,7 @@ async function openPreferences() {
   const restoreStatus = h('p', { class: 'hint', role: 'status' });
   const restore = project && h('button', { type: 'button', id: 'restore-workflow', onclick: restoreWorkflow }, `Restore agent workflow settings in ${project}`);
   const restoreField = restore && h('div', { class: 'field' }, restore,
-    h('small', { class: 'hint' }, 'Replaces an edited CLAUDE.md block with the default and commits it in each feature'),
+    h('small', { class: 'hint' }, 'Replaces an edited AGENTS.md block with the default, imports it from an existing CLAUDE.md, and commits them in each feature'),
     restoreStatus);
   async function restoreWorkflow() {
     error.hidden = true;
@@ -407,7 +407,7 @@ async function openPreferences() {
       h('div', { class: 'repo-row' }, dir,
         h('button', { type: 'button', id: 'repo-dir', onclick: changeRepoDir }, 'Change'))),
     command && h('label', {}, h('span', {}, `Terminal command for ${project}`), command,
-      h('small', { class: 'hint' }, 'Runs in the feature\'s worktree or the main worktree, for example ', h('code', {}, 'claude'))),
+      h('small', { class: 'hint' }, 'Runs in the feature\'s worktree or the main worktree, for example ', h('code', {}, 'claude'), ', ', h('code', {}, 'codex'), ' or ', h('code', {}, 'agy'))),
     restoreField,
     error,
     h('div', { class: 'actions' },

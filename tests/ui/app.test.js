@@ -635,11 +635,13 @@ test('Preferences restores the agent workflow in the open features of the projec
   await navigate('#/projects/Created/features/first');
   await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'First'`);
   const edited = '<!-- slipway -->\nEdited\n<!-- /slipway -->\n';
-  write('Created-first/CLAUDE.md', edited);
+  write('Created-first/AGENTS.md', edited);
+  // An existing CLAUDE.md with an old block gets the import in place of the block.
+  write('Created-first/CLAUDE.md', `# Rules\n${edited}`);
   // An agent file from an older Slipway is left alone.
   write('Created-first/.claude/agents/slipway-reviewer.md', 'Edited\n');
-  write('Created-my-new-feature/CLAUDE.md', edited);
-  write('Example-new-feature/CLAUDE.md', edited);
+  write('Created-my-new-feature/AGENTS.md', edited);
+  write('Example-new-feature/AGENTS.md', edited);
   const features = ['Created-first', 'Created-my-new-feature'];
   // Committed, so the restore does not skip them as uncommitted changes.
   for (const w of features) {
@@ -654,19 +656,23 @@ test('Preferences restores the agent workflow in the open features of the projec
   assert.equal(await until(`return document.querySelector('#create [role=status]').textContent`), 'Restored and committed in 2 features');
   assert.equal(await run(`return document.querySelector('#create .form-error').hidden`), true);
   for (const worktree of features) {
-    const text = readFileSync(join(repos, worktree, 'CLAUDE.md'), 'utf8');
+    const text = readFileSync(join(repos, worktree, 'AGENTS.md'), 'utf8');
     assert.match(text, /<!-- slipway -->\n## Backlog/, worktree);
     assert.match(text, /<!-- \/slipway -->\n/, worktree);
     assert.doesNotMatch(text, /Edited/, worktree);
-    assert.equal(git('-C', worktree, 'show', '--name-only', '--format=', 'HEAD').trim(), 'CLAUDE.md', worktree);
+    const claude = worktree === 'Created-first';
+    assert.equal(git('-C', worktree, 'show', '--name-only', '--format=', 'HEAD').trim(), claude ? 'AGENTS.md\nCLAUDE.md' : 'AGENTS.md', worktree);
+    if (claude) assert.equal(readFileSync(join(repos, worktree, 'CLAUDE.md'), 'utf8'), '# Rules\n@AGENTS.md\n');
+    else assert.equal(existsSync(join(repos, worktree, 'CLAUDE.md')), false, worktree);
+    assert.equal(existsSync(join(repos, worktree, 'GEMINI.md')), false, worktree);
     assert.equal(git('-C', worktree, 'log', '-1', '--format=%s').trim(), 'Restore Slipway agent workflow', worktree);
     assert.equal(git('-C', worktree, 'rev-parse', 'HEAD^').trim(), heads[worktree], worktree);
-    assert.equal(git('-C', worktree, 'status', '--porcelain', '--', 'CLAUDE.md'), '', worktree);
+    assert.equal(git('-C', worktree, 'status', '--porcelain', '--', 'AGENTS.md', 'CLAUDE.md'), '', worktree);
   }
   assert.equal(readFileSync(join(repos, 'Created-first/.claude/agents/slipway-reviewer.md'), 'utf8'), 'Edited\n');
-  assert.equal(readFileSync(join(repos, 'Example-new-feature/CLAUDE.md'), 'utf8'), edited);
+  assert.equal(readFileSync(join(repos, 'Example-new-feature/AGENTS.md'), 'utf8'), edited);
   assert.equal(git('-C', 'Created', 'rev-parse', 'HEAD').trim(), heads.Created);
-  assert.equal(existsSync(join(repos, 'Created/CLAUDE.md')) || existsSync(join(repos, 'Created/.claude')), false);
+  assert.equal(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.claude'].some(f => existsSync(join(repos, 'Created', f))), false);
   assert.equal(await run(`return document.getElementById('create').open`), true);
   // A locked index fails one feature's commit: the other still counts as restored.
   const lock = git('-C', 'Created-my-new-feature', 'rev-parse', '--path-format=absolute', '--git-path', 'index.lock').trim();

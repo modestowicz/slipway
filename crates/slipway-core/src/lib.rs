@@ -7,8 +7,8 @@ mod watch;
 mod write;
 
 pub use git::{
-    archive_dates, create_feature, create_project, find_git, merge_feature, remove_feature, restore_workflow,
-    sort_archive,
+    add_workflow, archive_dates, create_feature, create_project, find_git, merge_feature, remove_feature,
+    restore_workflow, sort_archive,
 };
 pub use phase::{Phase, Status, parse_phase, sort_phases};
 pub use scan::{Feature, Project, parse_meta, scan, scan_project, title_from_name};

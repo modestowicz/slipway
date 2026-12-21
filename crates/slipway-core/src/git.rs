@@ -161,7 +161,7 @@ fn adopt(root: &Path, name: &str, description: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md` with `title` and `description`, and the `INSTRUCTIONS` in `CLAUDE.md`. Git refuses an existing branch.
+/// `git worktree add -b <name> <repos>/<project>-<name> main` and `backlog/<name>/meta.md` with `title` and `description`, and the `INSTRUCTIONS` in `AGENTS.md`, imported by an existing `CLAUDE.md`, committed by `add_workflow`. Git refuses an existing branch.
 pub fn create_feature(
     repos: &Path,
     project: &str,
@@ -193,30 +193,54 @@ pub fn create_feature(
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     write_atomic(&dir.join("meta.md"), meta_text(title, description).as_bytes()).map_err(|e| e.to_string())?;
     // The feature exists by now, so a failure here must not report it as not created. The next description save retries.
-    if let Err(e) = add_instructions(&worktree) {
+    if let Err(e) = add_workflow(&worktree) {
         eprintln!("adding instructions: {e}");
     }
     Ok(worktree)
 }
 
-/// Writes the default `INSTRUCTIONS` block to `CLAUDE.md` in `worktree`, then commits only that path (and a symlinked
-/// `CLAUDE.md`'s target inside the worktree): other staged changes stay staged and out of the commit. Makes no commit
-/// when nothing changed. A path with uncommitted changes before the restore is restored on disk but left out of the
-/// commit, and reported. Errors: restore errors, then the skipped
-/// paths, then a commit error, joined with `; `.
+/// Writes the default `INSTRUCTIONS` block to `AGENTS.md` in `worktree` and the import in an existing `CLAUDE.md`
+/// (see `replace_instructions`), then commits only `AGENTS.md`, `CLAUDE.md` when it exists, and their symlink targets
+/// inside the worktree: other staged changes stay staged and out of the commit. Makes no commit when nothing
+/// changed. A path with uncommitted changes before the restore is restored on disk but left out of the commit, and
+/// reported. Errors: restore errors, then the skipped paths, then a commit error, joined with `; `.
 pub fn restore_workflow(worktree: &Path) -> Result<(), String> {
+    commit_instructions(worktree, replace_instructions, "Restore Slipway agent workflow")
+}
+
+/// Adds the `INSTRUCTIONS` block and the `CLAUDE.md` import with `add_instructions`, and commits them as
+/// `Add Slipway agent instructions` with the same path and dirty-path rules as `restore_workflow`, so creating a
+/// feature or saving its description leaves no instruction file uncommitted.
+pub fn add_workflow(worktree: &Path) -> Result<(), String> {
+    commit_instructions(worktree, add_instructions, "Add Slipway agent instructions")
+}
+
+fn commit_instructions(worktree: &Path, apply: fn(&Path) -> Result<(), String>, message: &str) -> Result<(), String> {
     let root = fs::canonicalize(worktree).map_err(|e| format!("{}: {e}", worktree.display()))?;
-    let mut paths = Vec::new();
-    let path = worktree.join("CLAUDE.md");
-    if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
-        // A target outside the worktree is not in this repo, so only the link is committed.
-        if let Some(target) =
-            fs::canonicalize(&path).ok().and_then(|t| t.strip_prefix(&root).ok().map(Path::to_path_buf))
-        {
-            paths.push(target.to_string_lossy().into_owned());
+    let mut paths: Vec<String> = Vec::new();
+    for name in ["AGENTS.md", "CLAUDE.md"] {
+        let path = worktree.join(name);
+        let meta = fs::symlink_metadata(&path);
+        // `CLAUDE.md` is never created, so a missing one is not committed.
+        if name == "CLAUDE.md" && meta.is_err() {
+            continue;
         }
+        let mut add = |p: String| {
+            // A `CLAUDE.md` link to `AGENTS.md` names it twice.
+            if !paths.contains(&p) {
+                paths.push(p);
+            }
+        };
+        if meta.is_ok_and(|m| m.file_type().is_symlink()) {
+            // A target outside the worktree is not in this repo, so only the link is committed.
+            if let Some(target) =
+                fs::canonicalize(&path).ok().and_then(|t| t.strip_prefix(&root).ok().map(Path::to_path_buf))
+            {
+                add(target.to_string_lossy().into_owned());
+            }
+        }
+        add(name.to_string());
     }
-    paths.push("CLAUDE.md".to_string());
     // A path changed before the restore holds the user's work, so it is not committed. Kept with its content, to
     // report it only when the restore changed it.
     let args: Vec<&str> = paths.iter().map(String::as_str).collect();
@@ -238,7 +262,7 @@ pub fn restore_workflow(worktree: &Path) -> Result<(), String> {
         }
     }
     let dirty: Vec<(&str, Option<Vec<u8>>)> = dirty.into_iter().map(|p| (p, fs::read(worktree.join(p)).ok())).collect();
-    let mut errors: Vec<String> = replace_instructions(worktree).err().into_iter().collect();
+    let mut errors: Vec<String> = apply(worktree).err().into_iter().collect();
     for (p, before) in &dirty {
         if fs::read(worktree.join(p)).ok() != *before {
             errors.push(format!("{p}: restored, not committed: it had uncommitted changes"));
@@ -260,7 +284,7 @@ pub fn restore_workflow(worktree: &Path) -> Result<(), String> {
         if git(worktree, &[&["status", "--porcelain", "--"][..], &paths].concat())?.is_empty() {
             return Ok(());
         }
-        git(worktree, &[&["commit", "-q", "-m", "Restore Slipway agent workflow", "--"][..], &paths].concat()).map(drop)
+        git(worktree, &[&["commit", "-q", "-m", message, "--"][..], &paths].concat()).map(drop)
     };
     if let Err(e) = commit() {
         errors.push(format!("restored, but not committed: {e}"));

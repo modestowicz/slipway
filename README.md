@@ -6,9 +6,11 @@
 
 <p align="center">A desktop kanban board for AI coding agents working in git worktrees.</p>
 
+<p align="center">Works with Claude Code, Codex and Antigravity.</p>
+
 <p align="center"><a href="https://modestowicz.github.io/slipway/">Product page and downloads</a></p>
 
-Slipway shows the plan and progress of every feature you develop with an AI coding agent such as Claude Code. Each feature lives in its own git worktree, and its plan is a set of markdown files: one file per implementation phase, each with a status. The agent reads and writes these files with its own file tools. Slipway watches them and shows each feature as a live board with four columns: **Todo**, **In progress**, **Blocked** and **Done**.
+Slipway shows the plan and progress of every feature you develop with an AI coding agent such as Claude Code, Codex or Antigravity. Each feature lives in its own git worktree, and its plan is a set of markdown files: one file per implementation phase, each with a status. The agent reads and writes these files with its own file tools. Slipway watches them and shows each feature as a live board with four columns: **Todo**, **In progress**, **Blocked** and **Done**.
 
 Slipway also creates projects and features (git repos and worktrees), runs your agent in a built-in terminal, and squash-merges a finished feature into `main`.
 
@@ -22,7 +24,7 @@ It runs on macOS, Windows and Linux (built with Tauri v2).
 
 A typical flow:
 
-1. Create a feature in Slipway: give it a name and a description. Slipway creates the worktree and branch, writes the description to `backlog/<feature>/meta.md`, and adds instructions for the agent to the worktree's `CLAUDE.md`.
+1. Create a feature in Slipway: give it a name and a description. Slipway creates the worktree and branch, writes the description to `backlog/<feature>/meta.md`, and adds instructions for the agent to the worktree's `AGENTS.md`. An existing `CLAUDE.md` gets an `@AGENTS.md` import.
 2. Open the feature's terminal and ask the agent to plan the feature. It writes the plan as phase files, and asks you the questions it needs answered.
 3. Ask the agent to implement the plan, with your own workflow. Each phase moves across the board as the agent updates its status.
 4. When every phase is **Done**, click **Merge**. Slipway squashes the feature into one commit on `main` and removes its worktree and branch. The feature moves to the **Archive**.
@@ -60,7 +62,7 @@ To run it without installing: `npm run tauri dev`.
 
 1. On the first start, click the button to choose your **repos folder**: the folder that holds all your projects and their feature worktrees. Change it later in [Preferences](#preferences).
 2. Click **New project** (the `+` next to the project picker) to create a project. To add a git repository that is already in the repos folder, enter its folder name (see [Creating projects and features](#creating-projects-and-features)).
-3. Open **Preferences** and set the project's **Terminal command** to the command that starts your agent, for example `claude`.
+3. Open **Preferences** and set the project's **Terminal command** to the command that starts your agent, for example `claude`, `codex` or `agy` (Antigravity).
 4. Click **New feature** in the sidebar, then **Terminal** to start the agent in the new worktree.
 
 ## Using the app
@@ -79,7 +81,7 @@ Click **Preferences** in the sidebar, or press Cmd+, on macOS and Ctrl+, elsewhe
 
 - the repos folder, with **Change** to pick another one (applies at once);
 - the terminal command of the open project (see [Terminal](#terminal));
-- **Restore agent workflow settings in <Project>**, when a project is open: in every open feature of that project, it replaces the `CLAUDE.md` block with Slipway's default (see [Agent instructions](#agent-instructions)), then commits it as `Restore Slipway agent workflow`. The commit holds only `CLAUDE.md`: other changes in the worktree stay as they were. A `CLAUDE.md` that had uncommitted changes is restored on disk but left out of the commit, and the dialog lists it. A symlinked `CLAUDE.md` whose real path is outside the feature's worktree, or a broken link, is not restored, and the dialog lists it. A feature with nothing to change gets no commit. Merged features and the project's main worktree are left alone. The dialog stays open and shows how many features were restored, or which ones failed and why.
+- **Restore agent workflow settings in <Project>**, when a project is open: in every open feature of that project, it replaces the `AGENTS.md` block with Slipway's default and makes an existing `CLAUDE.md` import it (see [Agent instructions](#agent-instructions)), then commits them as `Restore Slipway agent workflow`. The commit holds only `AGENTS.md`, and `CLAUDE.md` when it exists: other changes in the worktree stay as they were. A file that had uncommitted changes is restored on disk but left out of the commit, and the dialog lists it. A symlinked file whose real path is outside the feature's worktree, or a broken link, is not restored, and the dialog lists it. A feature with nothing to change gets no commit. Merged features and the project's main worktree are left alone. The dialog stays open and shows how many features were restored, or which ones failed and why.
 
 **Save** stores the terminal command; **Cancel** drops its change. Changing the repos folder removes the terminal command field and the restore button, since the open project may not be in the new folder.
 
@@ -125,7 +127,7 @@ Each project can have a terminal command, set in **Preferences** (clear the fiel
 - When the process exits, the terminal shows the exit code. Click **Terminal** to start a new process.
 - All processes are stopped when Slipway quits.
 
-The **Main worktree** button, above **New feature** in the sidebar's **Backlog** tab, opens a terminal in the project's own folder, on `main`: for quick checks, or talks with the agent that are not about a feature. It runs the project's terminal command, with no board and no **Backlog** / **Terminal** switch. The project has one such process, kept like a feature's while you look at features or other projects; merging or removing a feature does not touch it. When it exits, click **Restart** in the title bar to start a new one. The `CLAUDE.md` block tells the agent not to follow the backlog workflow there (see [Agent instructions](#agent-instructions)). The phone does not offer it.
+The **Main worktree** button, above **New feature** in the sidebar's **Backlog** tab, opens a terminal in the project's own folder, on `main`: for quick checks, or talks with the agent that are not about a feature. It runs the project's terminal command, with no board and no **Backlog** / **Terminal** switch. The project has one such process, kept like a feature's while you look at features or other projects; merging or removing a feature does not touch it. When it exits, click **Restart** in the title bar to start a new one. The `AGENTS.md` block tells the agent not to follow the backlog workflow there (see [Agent instructions](#agent-instructions)). The phone does not offer it.
 
 ### Keep awake
 
@@ -179,7 +181,7 @@ Nothing is merged into `main`, and the feature does not go to the Archive: its `
 
 ### Agent instructions
 
-When Slipway creates a feature, or saves its description, it adds a block of instructions to `CLAUDE.md` in the feature's worktree (and creates the file if it is missing). The instructions tell the agent:
+When Slipway creates a feature, or saves its description, it adds a block of instructions to `AGENTS.md` in the feature's worktree (and creates the file if it is missing). The instructions tell the agent:
 
 - where the feature's backlog files are, and their format;
 - what the four statuses mean, and to keep each phase's status current;
@@ -187,9 +189,17 @@ When Slipway creates a feature, or saves its description, it adds a block of ins
 - where a plan lives: decisions and open questions in `meta.md`, one phase file per phase.
 - that in the project's main worktree (its own folder, whatever branch it has checked out) there is no feature: the backlog workflow does not apply there, and backlog files are left alone unless asked.
 
-How phases are implemented, reviewed and committed is not in the block: it is up to your own instructions, such as your global `CLAUDE.md` or a skill.
+How phases are implemented, reviewed and committed is not in the block: it is up to your own instructions, such as your agent's own global instructions or skills.
 
-The block runs from a `<!-- slipway -->` line to a `<!-- /slipway -->` line, and is added only once. To have it added again, delete the whole block. The block is not feature-specific: it is committed with the feature, so features created from `main` after the merge already have it. Slipway never writes the block to `main` itself: `main` gets it, with its rule for the main worktree, through a feature merge. A project whose `main` already has an older block keeps it, since new features copy it and the block is added only once: run **Restore agent workflow settings** in Preferences, then merge a feature, to bring the new block to `main`. A symlinked `CLAUDE.md` is followed only when its real path is inside the feature's worktree: Slipway refuses to write through a link that points outside it, or through a broken link.
+Codex and Antigravity read `AGENTS.md` directly. Claude Code reads `AGENTS.md` only when the worktree has no `CLAUDE.md`, so Slipway never creates `CLAUDE.md`, and makes an existing one import `AGENTS.md`:
+
+- a Slipway block in `CLAUDE.md`, from an older Slipway, is replaced in place by an `@AGENTS.md` line, or only removed when `CLAUDE.md` already imports `AGENTS.md`, so the agent sees the block once;
+- otherwise `@AGENTS.md` is appended once;
+- text outside the block is kept as it is, and a `CLAUDE.md` that links to `AGENTS.md` is left alone.
+
+Gemini CLI reads `GEMINI.md`, which Slipway does not touch: to use it, set `context.fileName` to `["AGENTS.md", "GEMINI.md"]` in its settings.
+
+The block runs from a `<!-- slipway -->` line to a `<!-- /slipway -->` line, and is added only once. To have it added again, delete the whole block. The block is not feature-specific: it is committed with the feature, so features created from `main` after the merge already have it. Slipway never writes the block to `main` itself: `main` gets it, with its rule for the main worktree, through a feature merge. A project whose `main` already has an older block (in `AGENTS.md`, or in `CLAUDE.md` from an older Slipway) keeps it, since new features copy it and the block is added only once: run **Restore agent workflow settings** in Preferences, then merge a feature, to bring the new block to `main`. A symlinked `AGENTS.md` or `CLAUDE.md` is followed only when its real path is inside the feature's worktree: Slipway refuses to write through a link that points outside it, or through a broken link.
 
 To get the current default block after a Slipway update, or to undo your edits to it, use **Restore agent workflow settings** in [Preferences](#preferences).
 
@@ -256,8 +266,9 @@ Slipway stores its settings in `config.json` in the app config folder (on Linux 
 Slipway only writes to git in these cases:
 
 - **New project**: for a new folder, `git init -b main <repos>/<Project>`, writes `backlog/meta.md`, and commits it as `Initialize <Project>`. For an existing repository, writes `backlog/meta.md` and commits only that file as `Add Slipway backlog`. If a step fails, Slipway removes only what it made: the new folder, or in an existing repository the index entry for `backlog/meta.md`, the file, and `backlog/` if it was new.
-- **New feature**: `git worktree add -b <feature> <repos>/<Project>-<feature> main`, then writes `backlog/<feature>/meta.md` and the instructions in `CLAUDE.md`.
-- **Restore agent workflow settings**: in each open feature of the project, rewrites `CLAUDE.md`'s block, then `git add` and `git commit -m "Restore Slipway agent workflow" -- CLAUDE.md` (and a symlinked `CLAUDE.md`'s target inside the worktree), skipping the commit when nothing changed.
+- **New feature**: `git worktree add -b <feature> <repos>/<Project>-<feature> main`, then writes `backlog/<feature>/meta.md`, the instructions in `AGENTS.md` and the import in an existing `CLAUDE.md`, and commits only `AGENTS.md` and `CLAUDE.md` as `Add Slipway agent instructions` when they changed. `meta.md` is left for the agent to commit.
+- **Edit description**: adds missing instructions or the `CLAUDE.md` import, committed the same way. A file with uncommitted changes is written but left out of the commit.
+- **Restore agent workflow settings**: in each open feature of the project, rewrites `AGENTS.md`'s block and the import in an existing `CLAUDE.md`, then `git add` and `git commit -m "Restore Slipway agent workflow" -- AGENTS.md CLAUDE.md` (`CLAUDE.md` only when it exists, and a symlink's target inside the worktree), skipping the commit when nothing changed.
 - **Merge**: see [Merging a feature](#merging-a-feature).
 - **Remove**: see [Removing a feature](#removing-a-feature).
 

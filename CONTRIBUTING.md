@@ -94,7 +94,7 @@ Linux builds run on Ubuntu 22.04: an AppImage runs only on a glibc as new as the
 
 ```
 Cargo.toml             # workspace: crates/*, src-tauri, phone/wasm; profile `phone` for the WASM size
-crates/slipway-core/   # names, phase parsing, validation, scan, atomic write, CLAUDE.md instructions, git create, watcher; no Tauri
+crates/slipway-core/   # names, phase parsing, validation, scan, atomic write, AGENTS.md instructions and CLAUDE.md import, git create, watcher; no Tauri
 crates/slipway-link/   # phone protocol over iroh: frames, pairing ticket, client (native and WASM), server with a Handler; no Tauri
                        # examples/test-server.rs: local relay and fake desktop for the phone WASM test
 phone/wasm/            # slipway-phone: wasm-bindgen wrapper over the slipway-link client; not a default member
@@ -132,9 +132,11 @@ Project and feature folder names: `^[A-Za-z0-9][A-Za-z0-9._-]*$`, no `..`, not e
 
 ### Instructions block
 
-The `<!-- slipway -->` and `<!-- /slipway -->` markers count only at the start of a line; a mention elsewhere does not count. A block added before the end marker existed runs to the end of the file. **Edit description** adds the name heading to a `meta.md` without one. **Restore agent workflow settings** (`restore_workflow`) rewrites the block and leaves `.claude/agents/` alone; a symlinked `CLAUDE.md` has the link's target rewritten. It then commits only `CLAUDE.md` (and a symlink's target inside the worktree), leaving other staged changes out, and skips the commit when nothing changed. A path that `git status` lists before the restore (untracked included) holds the user's work: it is restored on disk but left out of the commit, and reported as `<path>: restored, not committed: it had uncommitted changes` when the restore changed it. Restore and commit errors are returned joined with `; `.
+The `<!-- slipway -->` and `<!-- /slipway -->` markers count only at the start of a line; a mention elsewhere does not count. A block added before the end marker existed runs to the end of the file. **Edit description** adds the name heading to a `meta.md` without one. **Restore agent workflow settings** (`restore_workflow`) rewrites the `AGENTS.md` block and the `CLAUDE.md` import, and leaves `.claude/agents/` alone; a symlinked file has the link's target rewritten. It then commits only `AGENTS.md`, `CLAUDE.md` when it exists, and a symlink's target inside the worktree (deduplicated), leaving other staged changes out, and skips the commit when nothing changed. A path that `git status` lists before the restore (untracked included) holds the user's work: it is restored on disk but left out of the commit, and reported as `<path>: restored, not committed: it had uncommitted changes` when the restore changed it. Restore and commit errors are returned joined with `; `. `add_workflow`, used by `create_feature` and `set_feature_description`, runs the same steps with `add_instructions` and the message `Add Slipway agent instructions`.
 
-Every write to `CLAUDE.md` (`add_instructions`, `replace_instructions`) goes through `real_path`, which follows a symlinked `CLAUDE.md` and refuses a real path outside the worktree (`<path>: points outside the worktree, not restored`) or a broken link (`<path>: broken link, not restored`), so Slipway never writes outside the worktree through a link.
+`add_instructions` and `replace_instructions` write the block to `AGENTS.md`, then call `add_claude_import` only when `AGENTS.md` was written without error, so a failure never removes an old block from `CLAUDE.md`. `add_claude_import` never creates `CLAUDE.md`. In an existing `CLAUDE.md` it replaces a Slipway block, markers included, with `@AGENTS.md` (or only removes the block when a whole line is already `@AGENTS.md`); without a block it appends `@AGENTS.md` once, with the block's separator rules. Text outside the block is kept byte for byte. A `CLAUDE.md` whose real path is `AGENTS.md`'s is skipped.
+
+Every write to `AGENTS.md` or `CLAUDE.md` goes through `real_path`, which follows a symlink and refuses a real path outside the worktree (`<path>: points outside the worktree, not restored`) or a broken link (`<path>: broken link, not restored`), so Slipway never writes outside the worktree through a link.
 
 ### Watching
 
@@ -153,7 +155,7 @@ Git runs as the `git` binary without a shell. A new project folder gets `git ini
 `<app_config_dir>/config.json`:
 
 ```json
-{"repo_dir": "...", "terminal_commands": {"<Project>": "claude"}, "last_project": "<Project>",
+{"repo_dir": "...", "terminal_commands": {"<Project>": "codex"}, "last_project": "<Project>",
  "views": {"<Project>": {"feature": "<feature>", "phases": {"<feature>": "10-schema.md"}, "expanded": ["<feature>"]}},
  "devices": [{"id": "<endpoint ID>", "name": "Pixel", "paired_at": 1764000000}], "relay_url": "https://relay.example.com/",
  "keep_awake": true}
@@ -184,11 +186,11 @@ Callable from the devtools console with `window.__TAURI__.core.invoke(name, args
 | `terminal_resize` | `project, feature, cols, rows` | stores the UI's terminal size, and resizes the PTY if the UI is the last active viewer |
 | `create_project` | `name, description` | path of the repo; adopts an existing clean git repo on `main`, error otherwise |
 | `list_features` | `project` | open features `[{name, title, description, path, error?, phases: [{status, error}]}]`; `title` is the feature's name, `name` its folder; drops the saved feature, phases and expanded state of features no longer open (merged or removed); sorted by worktree creation time (the `commondir` mtime in `.git/worktrees/<id>/`), oldest first (undated last, ties by name) |
-| `create_feature` | `project, name, title, description` | path of the new worktree, with `# <title>` in `meta.md` and the `CLAUDE.md` instructions; error if the folder or branch exists, the title is empty, over 100 characters or not one line, or the description is empty |
+| `create_feature` | `project, name, title, description` | path of the new worktree, with `# <title>` in `meta.md`, the `AGENTS.md` instructions and the import in an existing `CLAUDE.md`, committed by `add_workflow` as `Add Slipway agent instructions` (only those paths, only when changed; a failure is logged); error if the folder or branch exists, the title is empty, over 100 characters or not one line, or the description is empty |
 | `get_feature` | `project, feature` | open feature with `title`, `open_phase?` (the saved open phase's file), `description_expanded?` (true when its description was left expanded) and `phases: [{file, name, description, status, updated_at, error?}]` in order |
-| `set_feature_description` | `project, feature, description` | rewrites the open feature's `meta.md`, keeping its title heading, and adds the `CLAUDE.md` instructions if missing; error if the description is empty |
+| `set_feature_description` | `project, feature, description` | rewrites the open feature's `meta.md`, keeping its title heading, and adds the `AGENTS.md` instructions and the `CLAUDE.md` import if missing, committed by `add_workflow` as for `create_feature`; error if the description is empty |
 | `get_archive` | `project` | merged features with `title` and `phases` in order, without `status`, sorted by the latest commit date of `backlog/<feature>/`, newest first (undated last, ties by name) |
-| `restore_workflow` | `project` | in every open feature of the project, writes the default `CLAUDE.md` block and commits only that path as `Restore Slipway agent workflow` (no commit when nothing changed). `{restored, errors}`: the number of features restored and `"<feature>: <error>"` for each failure (`restored, but not committed: ...` when only the commit failed); error if the project is not found |
+| `restore_workflow` | `project` | in every open feature of the project, writes the default `AGENTS.md` block and the import in an existing `CLAUDE.md`, and commits only those paths as `Restore Slipway agent workflow` (no commit when nothing changed). `{restored, errors}`: the number of features restored and `"<feature>: <error>"` for each failure (`restored, but not committed: ...` when only the commit failed); error if the project is not found |
 | `merge_feature` | `project, feature` | squashes the open feature into one commit on `main` named after its title, kills its terminal, removes its worktree and deletes its branch; error with git's message, or `merged, but the worktree was not removed: ...` / `merged, but the branch was not deleted: ...`, after which the feature is in the Archive and the rest is cleaned up by hand |
 | `remove_feature` | `project, feature` | discards an open feature without merging: kills its terminal, removes its worktree with `--force`, then deletes its branch with `-D`; `feature not found` for a merged or unknown feature; git's error if the worktree remove fails (the feature stays open; its terminal is stopped and files may be partly deleted), or `removed, but the branch was not deleted: ...` (the feature is gone) |
 | `get_keep_awake` | | whether the app holds the keep-awake assertion (false when the OS refused it at start, even with `keep_awake` saved) |

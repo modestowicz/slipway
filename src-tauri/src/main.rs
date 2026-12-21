@@ -14,9 +14,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use slipway_core::{
-    Feature, Project, Watcher, add_instructions, meta_text, scan, scan_project, valid_name, write_atomic,
-};
+use slipway_core::{Feature, Project, Watcher, add_workflow, meta_text, scan, scan_project, valid_name, write_atomic};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, RunEvent};
 
@@ -383,7 +381,7 @@ fn set_feature_description(
     write_atomic(&path.join("backlog").join(&feature).join("meta.md"), meta_text(&f.title, &description).as_bytes())
         .map_err(|e| e.to_string())?;
     // The description is saved by now, so a failure here must not report the save as failed.
-    if let Err(e) = add_instructions(&path) {
+    if let Err(e) = add_workflow(&path) {
         eprintln!("adding instructions: {e}");
     }
     Ok(())
@@ -432,7 +430,8 @@ fn create_feature(
     slipway_core::create_feature(&repo_dir(&app)?, &project, &name, &title, &description)
 }
 
-/// Restores the default `CLAUDE.md` block in every open feature of the project, and commits it.
+/// Restores the default `AGENTS.md` block, and the import in an existing `CLAUDE.md`, in every open feature of the
+/// project, and commits them.
 #[tauri::command(async)]
 fn restore_workflow(app: AppHandle, project: String) -> Result<Value, String> {
     let (mut restored, mut errors) = (0, Vec::new());
