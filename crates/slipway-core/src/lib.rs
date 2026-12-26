@@ -9,7 +9,7 @@ mod write;
 
 pub use git::{
     add_workflow, archive_dates, create_feature, create_project, find_git, merge_feature, remove_feature,
-    restore_workflow, sort_archive,
+    restore_workflow, set_project_description, sort_archive,
 };
 pub use import::{Import, ImportFeature, ImportPhase, import_project};
 pub use phase::{Phase, Status, parse_phase, sort_phases};

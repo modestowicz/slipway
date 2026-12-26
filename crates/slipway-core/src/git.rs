@@ -309,17 +309,64 @@ fn commit_instructions(worktree: &Path, apply: fn(&Path) -> Result<(), String>, 
 
 /// `<repos>/<project>` after checking both names and that the project exists.
 fn project_root(repos: &Path, project: &str, name: &str) -> Result<PathBuf, String> {
+    if valid_name(project) && !valid_name(name) {
+        return Err(format!("invalid feature name: {name}"));
+    }
+    main_root(repos, project)
+}
+
+/// `<repos>/<project>` after checking its name and that the project exists.
+fn main_root(repos: &Path, project: &str) -> Result<PathBuf, String> {
     if !valid_name(project) {
         return Err(format!("invalid project name: {project}"));
-    }
-    if !valid_name(name) {
-        return Err(format!("invalid feature name: {name}"));
     }
     let root = repos.join(project);
     if !root.join(".git").is_dir() || !root.join("backlog").join("meta.md").is_file() {
         return Err(format!("project not found: {project}"));
     }
     Ok(root)
+}
+
+/// Refuses a main worktree that is not on `main` or has a merge, cherry-pick or revert in progress.
+fn check_main(root: &Path) -> Result<(), String> {
+    // A detached HEAD fails symbolic-ref: also not on main.
+    if git(root, &["symbolic-ref", "--short", "HEAD"]).unwrap_or_default() != "main" {
+        return Err(format!("{} is not on main", root.display()));
+    }
+    for head in ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"] {
+        if git(root, &["rev-parse", "-q", "--verify", head]).is_ok() {
+            return Err(format!("{} has a merge, cherry-pick or revert in progress", root.display()));
+        }
+    }
+    Ok(())
+}
+
+/// Writes `description` to `backlog/meta.md` in the main worktree and commits only that file as
+/// `Update project description`; other staged changes stay staged. No commit when the text is unchanged.
+pub fn set_project_description(repos: &Path, project: &str, description: &str) -> Result<(), String> {
+    let root = main_root(repos, project)?;
+    check_main(&root)?;
+    let backlog = root.join("backlog");
+    let meta = backlog.join("meta.md");
+    // A symlink would make the write replace the link, or a file outside the project.
+    if !fs::symlink_metadata(&backlog).is_ok_and(|m| m.is_dir())
+        || !fs::symlink_metadata(&meta).is_ok_and(|m| m.is_file())
+    {
+        return Err(format!(
+            "{} has a backlog/meta.md or a backlog that is not a plain file or folder",
+            root.display()
+        ));
+    }
+    write_atomic(&meta, description.as_bytes()).map_err(|e| e.to_string())?;
+    // `--ignored`: an ignored meta.md is listed, so the add below reports it rather than nothing being committed.
+    if git(&root, &["status", "--porcelain", "--ignored", "--", "backlog/meta.md"])?.is_empty() {
+        return Ok(());
+    }
+    // Added first: a commit with a pathspec refuses a file git does not track yet.
+    git(&root, &["add", "--", "backlog/meta.md"])
+        .and_then(|_| git(&root, &["commit", "-q", "-m", "Update project description", "--", "backlog/meta.md"]))
+        .map(drop)
+        .map_err(|e| format!("saved, but not committed: {e}"))
 }
 
 /// A feature or phase name: one line of at most 100 characters, not empty once trimmed.
@@ -354,18 +401,10 @@ pub fn merge_feature(repos: &Path, project: &str, name: &str) -> Result<(), Stri
     if let Some(ph) = f.phases.iter().find(|ph| ph.error.is_some() || ph.status != Status::Done) {
         return Err(format!("phase not done: {}", ph.file));
     }
-    // A detached HEAD fails symbolic-ref: also not on main.
-    if git(&root, &["symbolic-ref", "--short", "HEAD"]).unwrap_or_default() != "main" {
-        return Err(format!("{} is not on main", root.display()));
-    }
+    // The reset below must not throw away a merge, cherry-pick or revert the user has in progress.
+    check_main(&root)?;
     if !git(&root, &["status", "--porcelain", "--untracked-files=no"])?.is_empty() {
         return Err(format!("{} has uncommitted changes", root.display()));
-    }
-    // The reset below must not throw away a merge, cherry-pick or revert the user has in progress.
-    for head in ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"] {
-        if git(&root, &["rev-parse", "-q", "--verify", head]).is_ok() {
-            return Err(format!("{} has a merge, cherry-pick or revert in progress", root.display()));
-        }
     }
     // The checks above read this worktree, so it must hold the branch that is merged.
     if git(&f.path, &["symbolic-ref", "--short", "HEAD"]).unwrap_or_default() != name {

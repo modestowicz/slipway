@@ -37,6 +37,7 @@ export const mergeFeature = (project, feature) => invoke('merge_feature', { proj
 export const removeFeature = (project, feature) => invoke('remove_feature', { project, feature });
 
 export const setTerminalCommand = (project, command) => invoke('set_terminal_command', { project, command });
+export const setProjectDescription = (project, description) => invoke('set_project_description', { project, description });
 // The view the app reopens: the last project, a project's last feature, and a feature's open phase (null when closed).
 export const setLastProject = project => invoke('set_last_project', { project });
 export const setLastFeature = (project, feature) => invoke('set_last_feature', { project, feature });

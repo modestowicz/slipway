@@ -6,7 +6,7 @@ use std::sync::Once;
 use common::Repos;
 use slipway_core::{
     INSTRUCTIONS, add_workflow, archive_dates, create_feature, create_project, find_git, merge_feature, remove_feature,
-    restore_workflow, scan_project, sort_archive,
+    restore_workflow, scan_project, set_project_description, sort_archive,
 };
 
 /// The create operations run git with the process environment, so the test identity is set there.
@@ -693,4 +693,71 @@ fn add_workflow_commits_only_clean_instruction_files() {
     let head = git_out(&wt, &["rev-parse", "HEAD"]);
     add_workflow(&wt).unwrap();
     assert_eq!(git_out(&wt, &["rev-parse", "HEAD"]), head);
+}
+
+#[test]
+fn sets_the_project_description() {
+    git_env();
+    let r = Repos::new();
+    let root = create_project(r.path(), "Example", "Old").unwrap();
+    r.write("Example/code.txt", "");
+    r.git(&["-C", "Example", "add", "code.txt"]);
+
+    set_project_description(r.path(), "Example", "New\n\nMore").unwrap();
+    assert_eq!(scan_project(r.path(), "Example").unwrap().unwrap().description, "New\n\nMore");
+    assert_eq!(git_out(&root, &["log", "-1", "--format=%s"]), "Update project description");
+    assert_eq!(git_out(&root, &["show", "--name-only", "--format=", "HEAD"]), "backlog/meta.md");
+    // Another staged file stays staged and out of the commit.
+    assert_eq!(git_out(&root, &["status", "--porcelain"]), "A  code.txt");
+
+    set_project_description(r.path(), "Example", "").unwrap();
+    assert_eq!(std::fs::read_to_string(root.join("backlog/meta.md")).unwrap(), "");
+    let count = git_out(&root, &["rev-list", "--count", "HEAD"]);
+    assert_eq!(count, "3");
+    set_project_description(r.path(), "Example", "").unwrap();
+    assert_eq!(git_out(&root, &["rev-list", "--count", "HEAD"]), count);
+}
+
+#[test]
+fn refuses_to_set_the_description_off_main() {
+    git_env();
+    let r = Repos::new();
+    let root = create_project(r.path(), "Example", "Old").unwrap();
+    r.git(&["-C", "Example", "checkout", "-q", "-b", "other"]);
+    let e = set_project_description(r.path(), "Example", "New").unwrap_err();
+    assert!(e.contains("is not on main"), "{e}");
+    assert_eq!(std::fs::read_to_string(root.join("backlog/meta.md")).unwrap(), "Old");
+    assert_eq!(set_project_description(r.path(), "Missing", "New").unwrap_err(), "project not found: Missing");
+    assert_eq!(set_project_description(r.path(), "../x", "New").unwrap_err(), "invalid project name: ../x");
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_to_set_the_description_through_a_symlink() {
+    git_env();
+    let r = Repos::new();
+    let root = create_project(r.path(), "Example", "Old").unwrap();
+    r.write("outside/meta.md", "Outside");
+    std::fs::remove_file(root.join("backlog/meta.md")).unwrap();
+    std::os::unix::fs::symlink(r.path().join("outside/meta.md"), root.join("backlog/meta.md")).unwrap();
+    assert!(set_project_description(r.path(), "Example", "New").unwrap_err().contains("not a plain file or folder"));
+    std::fs::remove_file(root.join("backlog/meta.md")).unwrap();
+    std::fs::remove_dir(root.join("backlog")).unwrap();
+    std::os::unix::fs::symlink(r.path().join("outside"), root.join("backlog")).unwrap();
+    assert!(set_project_description(r.path(), "Example", "New").unwrap_err().contains("not a plain file or folder"));
+    assert_eq!(std::fs::read_to_string(r.path().join("outside/meta.md")).unwrap(), "Outside");
+}
+
+#[test]
+fn reports_an_ignored_description() {
+    git_env();
+    let r = Repos::new();
+    let root = create_project(r.path(), "Example", "Old").unwrap();
+    r.git(&["-C", "Example", "rm", "-q", "--cached", "backlog/meta.md"]);
+    r.write("Example/.gitignore", "backlog/\n");
+    r.git(&["-C", "Example", "add", ".gitignore"]);
+    r.git(&["-C", "Example", "commit", "-q", "-m", "Ignore"]);
+    let e = set_project_description(r.path(), "Example", "New").unwrap_err();
+    assert!(e.starts_with("saved, but not committed: "), "{e}");
+    assert_eq!(git_out(&root, &["log", "-1", "--format=%s"]), "Ignore");
 }

@@ -81,9 +81,10 @@ Click **Preferences** in the sidebar, or press Cmd+, on macOS and Ctrl+, elsewhe
 
 - the repos folder, with **Change** to pick another one (applies at once);
 - the terminal command of the open project (see [Terminal](#terminal));
+- the description of the open project: its `backlog/meta.md` in the main worktree. **Save** writes it and commits only that file to `main` as `Update project description`; unchanged text makes no commit. It is refused when the main worktree is not on `main` or has a merge, cherry-pick or revert in progress;
 - **Restore agent workflow settings in <Project>**, when a project is open: in every open feature of that project, it replaces the `AGENTS.md` block with Slipway's default and makes an existing `CLAUDE.md` import it (see [Agent instructions](#agent-instructions)), then commits them as `Restore Slipway agent workflow`. The commit holds only `AGENTS.md`, and `CLAUDE.md` when it exists: other changes in the worktree stay as they were. A file that had uncommitted changes is restored on disk but left out of the commit, and the dialog lists it. A symlinked file whose real path is outside the feature's worktree, or a broken link, is not restored, and the dialog lists it. A feature with nothing to change gets no commit. Merged features and the project's main worktree are left alone. The dialog stays open and shows how many features were restored, or which ones failed and why.
 
-**Save** stores the terminal command; **Cancel** drops its change. Changing the repos folder removes the terminal command field and the restore button, since the open project may not be in the new folder.
+**Save** stores the terminal command and the description; **Cancel** drops their changes. Changing the repos folder removes the terminal command and description fields and the restore button, since the open project may not be in the new folder.
 
 ### Sidebar
 

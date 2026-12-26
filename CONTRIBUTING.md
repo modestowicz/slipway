@@ -182,6 +182,7 @@ Callable from the devtools console with `window.__TAURI__.core.invoke(name, args
 | `set_repo_dir` | `path` | saves it and watches it; error if it is not an absolute path to a folder. A broken config file is replaced |
 | `list_projects` | | `[{name, description, terminal_command?, last_feature?, last?}]`; `last` is true on the last opened project |
 | `set_terminal_command` | `project, command` | saves it in the config; empty removes it |
+| `set_project_description` | `project, description` | writes `backlog/meta.md` in the main worktree and commits only it as `Update project description`; no commit when unchanged. Error when the main worktree is not on `main` or has a merge, cherry-pick or revert in progress; `saved, but not committed: …` when the commit fails |
 | `set_last_project` | `project` | saves the project the app opens on start |
 | `set_last_feature` | `project, feature` | saves the feature the project opens on |
 | `set_open_phase` | `project, feature, phase` | saves the open phase's file name for the feature; null removes it |

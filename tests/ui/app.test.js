@@ -741,6 +741,38 @@ test('Preferences restores the agent workflow in the open features of the projec
   await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'First'`);
 });
 
+test('Preferences edits the project description and commits it on main', async () => {
+  // Run alone, the app has no repos folder yet.
+  const config = join(configHome, 'com.modestowicz.slipway/config.json');
+  if (!existsSync(config)) {
+    writeFileSync(config, JSON.stringify({ repo_dir: repos }));
+    await reload();
+    await until(`return document.getElementById('project-select')?.value`);
+  }
+  await navigate('#/projects/Other');
+  await until(`return document.getElementById('project-select').value === 'Other'`);
+  const open = async () => {
+    await run(`document.getElementById('preferences').click()`);
+    return until(`const t = document.getElementById('project-description'); return t && [t.value]`);
+  };
+  assert.deepEqual(await open(), ['']);
+  await run(`const f = document.querySelector('#create form'); f.description.value = 'Other project\\n\\nMore'; f.querySelector('button[type=submit]').click()`);
+  await until(`return !document.getElementById('create').open`);
+  assert.equal(readFileSync(join(repos, 'Other/backlog/meta.md'), 'utf8'), 'Other project\n\nMore');
+  assert.equal(git('-C', 'Other', 'log', '-1', '--format=%s').trim(), 'Update project description');
+  assert.equal(git('-C', 'Other', 'status', '--porcelain'), '');
+  assert.deepEqual(await open(), ['Other project\n\nMore']);
+  // Back to empty, as other tests expect.
+  await run(`const f = document.querySelector('#create form'); f.description.value = ''; f.querySelector('button[type=submit]').click()`);
+  await until(`return !document.getElementById('create').open`);
+  assert.equal(readFileSync(join(repos, 'Other/backlog/meta.md'), 'utf8'), '');
+  // Back to the feature the next tests start on, when it exists.
+  if (existsSync(join(repos, 'Created-first'))) {
+    await navigate('#/projects/Created/features/first');
+    await until(`return document.querySelector('.main-bar h2')?.firstChild.textContent === 'First'`);
+  }
+});
+
 test('Phone shows a pairing QR code and URL, and a new one on each open', async () => {
   const open = async () => {
     await run(`document.getElementById('phone').click()`);

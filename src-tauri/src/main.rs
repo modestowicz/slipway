@@ -415,6 +415,11 @@ fn terminal_resize(app: AppHandle, project: String, feature: String, cols: u16, 
 }
 
 #[tauri::command(async)]
+fn set_project_description(app: AppHandle, project: String, description: String) -> Result<(), String> {
+    slipway_core::set_project_description(&repo_dir(&app)?, &project, &description)
+}
+
+#[tauri::command(async)]
 fn create_project(app: AppHandle, name: String, description: String) -> Result<PathBuf, String> {
     slipway_core::create_project(&repo_dir(&app)?, &name, &description)
 }
@@ -513,6 +518,7 @@ fn main() {
             set_repo_dir,
             list_projects,
             set_terminal_command,
+            set_project_description,
             set_last_project,
             set_last_feature,
             set_open_phase,

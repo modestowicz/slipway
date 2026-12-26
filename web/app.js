@@ -431,6 +431,8 @@ async function openPreferences() {
   const repoDir = await api.getRepoDir().catch(() => state.repoDir).finally(() => { preferencesOpening = false; });
   const dir = h('code', { class: 'path' }, repoDir ?? 'Not set');
   let command = project && h('input', { id: 'terminal-command', name: 'command', autocomplete: 'off', spellcheck: false, value: savedCommand });
+  const savedDescription = state.project?.description ?? '';
+  let description = project && h('textarea', { id: 'project-description', name: 'description', rows: 6, value: savedDescription });
   const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
   const submit = h('button', { type: 'submit', class: 'primary' }, 'Save');
   const dialog = $('create');
@@ -460,9 +462,11 @@ async function openPreferences() {
     const path = await pickRepoDir(showFormError);
     if (!path) return;
     dir.textContent = path;
-    // The open project may not be in the new folder: its command field and restore button go.
+    // The open project may not be in the new folder: its command and description fields and restore button go.
     command?.closest('label').remove();
     command = null;
+    description?.closest('label').remove();
+    description = null;
     restoreField?.remove();
   }
 
@@ -471,9 +475,18 @@ async function openPreferences() {
     error.hidden = true;
     submit.disabled = true;
     const commandChanged = command && command.value !== savedCommand;
+    const descriptionChanged = description && description.value !== savedDescription;
+    // Set once something may have been saved: a later failure still reloads, so the app shows what is on disk.
+    let saved = false;
     try {
       if (commandChanged) await api.setTerminalCommand(project, command.value);
+      saved = commandChanged;
+      if (descriptionChanged) {
+        saved = true;
+        await api.setProjectDescription(project, description.value);
+      }
       if (form.isConnected) dialog.close();
+      if (descriptionChanged && !commandChanged) await load();
       if (commandChanged) {
         await load();
         // From Set terminal command: the terminal now runs, so typing goes to it.
@@ -483,6 +496,7 @@ async function openPreferences() {
         }
       }
     } catch (err) {
+      if (saved) await load().catch(() => {});
       if (!form.isConnected) return showError(message(err));
       error.textContent = message(err);
       error.hidden = false;
@@ -498,6 +512,7 @@ async function openPreferences() {
         h('button', { type: 'button', id: 'repo-dir', onclick: changeRepoDir }, 'Change'))),
     command && h('label', {}, h('span', {}, `Terminal command for ${project}`), command,
       h('small', { class: 'hint' }, 'Runs in the feature\'s worktree or the main worktree, for example ', h('code', {}, 'claude'), ', ', h('code', {}, 'codex'), ' or ', h('code', {}, 'agy'))),
+    description && h('label', {}, h('span', {}, `Description of ${project}`), description),
     restoreField,
     error,
     h('div', { class: 'actions' },
