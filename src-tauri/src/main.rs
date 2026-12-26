@@ -419,6 +419,23 @@ fn create_project(app: AppHandle, name: String, description: String) -> Result<P
     slipway_core::create_project(&repo_dir(&app)?, &name, &description)
 }
 
+/// The text of a picked import file: at most 1 MiB of UTF-8.
+#[tauri::command(async)]
+fn read_import_file(path: PathBuf) -> Result<String, String> {
+    let shown = path.display();
+    let meta = std::fs::metadata(&path).map_err(|e| format!("{shown}: {e}"))?;
+    if meta.len() > 1024 * 1024 {
+        return Err("file is over 1 MiB".to_string());
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("{shown}: {e}"))?;
+    String::from_utf8(bytes).map_err(|_| "not a UTF-8 text file".to_string())
+}
+
+#[tauri::command(async)]
+fn import_project(app: AppHandle, project: slipway_core::Import) -> Result<PathBuf, String> {
+    slipway_core::import_project(&repo_dir(&app)?, &project)
+}
+
 #[tauri::command(async)]
 fn create_feature(
     app: AppHandle,
@@ -504,6 +521,8 @@ fn main() {
             terminal_write,
             terminal_resize,
             create_project,
+            read_import_file,
+            import_project,
             list_features,
             create_feature,
             get_feature,

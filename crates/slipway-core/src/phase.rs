@@ -46,7 +46,7 @@ pub struct Phase {
 }
 
 /// `<number>-<slug>.md` -> number.
-fn file_number(file: &str) -> Option<u64> {
+pub(crate) fn file_number(file: &str) -> Option<u64> {
     let (num, rest) = file.strip_suffix(".md")?.split_once('-')?;
     if rest.is_empty() || num.is_empty() || !num.bytes().all(|b| b.is_ascii_digit()) {
         return None;

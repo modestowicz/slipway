@@ -438,6 +438,14 @@ dialog:has(.preferences) { width: min(860px, calc(100vw - 32px)); }
 button.danger { color: var(--danger); }
 .form-error { color: var(--danger); white-space: pre-wrap; overflow-wrap: anywhere; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
+.import-prompt { resize: vertical; white-space: pre-wrap; }
+.import-buttons { display: flex; gap: 8px; }
+.empty .import-buttons { justify-content: center; }
+.import-features { list-style: none; padding: 0; display: grid; gap: 8px; max-height: 240px; overflow: auto; }
+.import-features li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
+.import-features small { color: var(--muted); }
+.import-features code { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
+dialog:has(.import) { width: min(640px, calc(100vw - 32px)); }
 
 @media (max-width: 760px) {
   .main-bar { padding-left: 16px; }

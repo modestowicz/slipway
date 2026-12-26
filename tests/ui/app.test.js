@@ -532,7 +532,8 @@ test('the project form creates a git repo and opens the project', async () => {
   await submitCreate('Created', 'Created project');
   await until(`return location.hash === '#/projects/Created'`);
   assert.equal(await run(`return document.getElementById('create').open`), false);
-  assert.equal(await run(`return document.getElementById('project-select').value`), 'Created');
+  // The project list refreshes after the hash change.
+  await until(`return document.getElementById('project-select').value === 'Created'`);
   assert.equal(git('-C', 'Created', 'log', '--format=%s').trim(), 'Initialize Created');
   assert.equal(readFileSync(join(repos, 'Created/backlog/meta.md'), 'utf8'), 'Created project');
   assert.equal(git('-C', 'Created', 'ls-files').trim(), 'backlog/meta.md');
@@ -569,6 +570,48 @@ test('the project form adds an existing git repo and refuses a plain folder', as
   assert.equal(execFileSync('ls', ['-A', join(repos, 'Plain')], { encoding: 'utf8' }), 'notes.txt\n');
   await run(`document.getElementById('create').close()`);
   // The tests below work in Created.
+  await navigate('#/projects/Created');
+  await until(`return document.getElementById('project-select').value === 'Created'`);
+});
+
+// Opens Import project with the file dialog stubbed to resolve to `file`, then clicks Choose file.
+async function importFile(file) {
+  await run(`document.getElementById('import-project').click()`);
+  await until(`return document.getElementById('create').open && document.querySelector('#create .import')`);
+  await run(`window.__TAURI__.dialog.open = () => Promise.resolve(arguments[0]);
+    [...document.querySelectorAll('#create button')].find(b => b.textContent === 'Choose file…').click()`, file);
+}
+const importButton = `return document.querySelector('#create button[type=submit]')`;
+
+test('Import project shows the prompt, previews a valid file, imports it, and lists the errors of an invalid one', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slipway-import-'));
+  const valid = join(dir, 'valid.json');
+  writeFileSync(valid, JSON.stringify({ name: 'Imported', description: 'Imported project', features: [
+    { name: 'Recipe storage', description: 'Store recipes', phases: [{ name: 'Schema' }, { name: 'API', status: 'done' }] },
+    { name: 'Search', description: 'Find recipes' },
+  ] }));
+  await importFile(valid);
+  assert.match(await run(`return document.querySelector('#create .import-prompt').value`), /"\$schema"/);
+  await until(`return !document.querySelector('#create .import-preview').hidden`);
+  assert.deepEqual(await run(`return [...document.querySelectorAll('#create .import-features li')].map(l => l.textContent)`),
+    [`Recipe storage2 phases${join(repos, 'Imported-recipe-storage')}`, `Search0 phases${join(repos, 'Imported-search')}`]);
+  await run(`document.querySelector('#create button[type=submit]').click()`);
+  await until(`return location.hash.startsWith('#/projects/Imported/')`);
+  assert.equal(await run(`return document.getElementById('create').open`), false);
+  await until(`return document.querySelectorAll('.features strong').length === 2`);
+  assert.deepEqual((await sidebarFeatures()).sort(), ['Recipe storage', 'Search']);
+  assert.equal(readFileSync(join(repos, 'Imported-recipe-storage/backlog/recipe-storage/20-api.md'), 'utf8'), '---\nstatus: done\n---\n# API\n');
+
+  const before = execFileSync('ls', ['-A', repos], { encoding: 'utf8' });
+  const invalid = join(dir, 'invalid.json');
+  writeFileSync(invalid, JSON.stringify({ name: 'Bad', features: [{ name: '!!!', description: '' }], extra: 1 }));
+  await importFile(invalid);
+  assert.equal(await until(formError), 'extra: unknown key\nfeatures[0].name: needs a Latin letter or digit\nfeatures[0].description: must not be empty');
+  assert.equal(await run(importButton + '.disabled'), true);
+  assert.equal(await run(`return document.querySelector('#create .import-preview').hidden`), true);
+  assert.equal(execFileSync('ls', ['-A', repos], { encoding: 'utf8' }), before);
+  await run(`document.getElementById('create').close()`);
+  rmSync(dir, { recursive: true });
   await navigate('#/projects/Created');
   await until(`return document.getElementById('project-select').value === 'Created'`);
 });

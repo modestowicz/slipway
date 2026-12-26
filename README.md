@@ -61,7 +61,7 @@ To run it without installing: `npm run tauri dev`.
 ## Getting started
 
 1. On the first start, click the button to choose your **repos folder**: the folder that holds all your projects and their feature worktrees. Change it later in [Preferences](#preferences).
-2. Click **New project** (the `+` next to the project picker) to create a project. To add a git repository that is already in the repos folder, enter its folder name (see [Creating projects and features](#creating-projects-and-features)).
+2. Click **New project** (the `+` next to the project picker) to create a project. To add a git repository that is already in the repos folder, enter its folder name (see [Creating projects and features](#creating-projects-and-features)). Or click **Import project** (the arrow next to it) to have an agent plan the whole project with its features (see [Importing a project](#importing-a-project)).
 3. Open **Preferences** and set the project's **Terminal command** to the command that starts your agent, for example `claude`, `codex` or `agy` (Antigravity).
 4. Click **New feature** in the sidebar, then **Terminal** to start the agent in the new worktree.
 
@@ -71,7 +71,7 @@ To run it without installing: `npm run tauri dev`.
 
 The sidebar runs the full window height. Its top row and the main area's top row are the window's title bar: drag their empty space to move the window, and double-click it to maximize. The sidebar's top row holds the Slipway logo, the **Keep awake** button (coffee cup icon, see [Keep awake](#keep-awake)), the **Phone** button (phone icon, see [Phone](#phone)) and the **Preferences** button (sliders icon). On macOS, the native window buttons are at its left end and the logo is in a row below them. On Windows and Linux, the window buttons (minimize, maximize, close) are at the right end of the main area's top row, next to the feature title and the **Backlog** / **Terminal** switch (or **Restart** in the main worktree's terminal).
 
-Below the logo is the project picker with the **New project** button (`+`). The sidebar and the title bar stay in place while the board scrolls.
+Below the logo is the project picker with the **New project** button (`+`) and the **Import project** button (arrow into a tray). The sidebar and the title bar stay in place while the board scrolls.
 
 The window reopens at its last size, position and maximized state (on Wayland, not the position).
 
@@ -116,6 +116,41 @@ Slipway remembers where you were: it opens on the last project, each project ope
 - A feature name is free text: one line of at most 100 characters. Slipway derives the folder and branch name from it: accents are dropped, the text is lowercased, and each run of other characters than `a-z0-9` becomes `-` (`Café crème!` gives `cafe-creme`). The **Worktree** field shows the resulting path as you type. A name without a Latin letter or digit is refused.
 
 Errors, including git's messages, show in the form.
+
+### Importing a project
+
+**Import project** creates a new project with its features and phases from one JSON file that an agent writes. It is also on the empty screen when the repos folder has no projects.
+
+1. The dialog shows a prompt: what the file describes, its rules, its JSON Schema and an example. Click **Copy prompt**, paste it into your agent, and describe the project.
+2. Click **Choose file…** and pick the `.json` file the agent saved. Slipway checks it at once and lists every problem with its place in the file, for example `features[1].phases[0].status: must be one of todo, inprogress, blocked, done`. Fix the file, or ask the agent to, and choose it again.
+3. A valid file shows a preview: the project's path, and each feature's name, phase count and worktree path. Click **Import**.
+
+The file looks like this:
+
+```json
+{
+  "name": "recipe-box",
+  "description": "A small web app to save and search recipes.",
+  "features": [
+    {
+      "name": "Recipe storage",
+      "description": "Store recipes in SQLite.",
+      "phases": [
+        { "name": "Schema", "description": "Tables and migrations." },
+        { "name": "API", "status": "todo" }
+      ]
+    },
+    { "name": "Search", "description": "Full-text search." }
+  ]
+}
+```
+
+- `name` is the project's folder name, with the rules of **New project**. Import makes new projects only: a name whose folder exists is refused. To add features to an existing project, use **New feature**.
+- Each feature becomes a worktree and branch as with **New feature**: its `name` follows the same rules and gives the folder name, so two names must not give the same one. Its `description` is the feature's description and plan and must not be empty.
+- `phases` (optional) become `10-<slug>.md`, `20-<slug>.md`, … in order. A phase `name` is one line with a Latin letter or digit; `description` is optional; `status` is `todo` (the default), `inprogress`, `blocked` or `done`.
+- Unknown keys are errors, so typos are caught.
+
+Slipway checks the whole file again before it writes anything. If a step fails after that, it deletes the project folder and every worktree folder the import made, and shows the error; folders that existed before are never touched. The project and each feature are committed as with **New project** and **New feature**; `meta.md` and the phase files are left for the agent to commit.
 
 ### Terminal
 
@@ -267,6 +302,7 @@ Slipway only writes to git in these cases:
 
 - **New project**: for a new folder, `git init -b main <repos>/<Project>`, writes `backlog/meta.md`, and commits it as `Initialize <Project>`. For an existing repository, writes `backlog/meta.md` and commits only that file as `Add Slipway backlog`. If a step fails, Slipway removes only what it made: the new folder, or in an existing repository the index entry for `backlog/meta.md`, the file, and `backlog/` if it was new.
 - **New feature**: `git worktree add -b <feature> <repos>/<Project>-<feature> main`, then writes `backlog/<feature>/meta.md`, the instructions in `AGENTS.md` and the import in an existing `CLAUDE.md`, and commits only `AGENTS.md` and `CLAUDE.md` as `Add Slipway agent instructions` when they changed. `meta.md` is left for the agent to commit.
+- **Import project**: the same as **New project** for a new folder, then **New feature** for each feature, then writes its phase files (uncommitted). If a step fails, Slipway deletes the project folder and the worktree folders it made.
 - **Edit description**: adds missing instructions or the `CLAUDE.md` import, committed the same way. A file with uncommitted changes is written but left out of the commit.
 - **Restore agent workflow settings**: in each open feature of the project, rewrites `AGENTS.md`'s block and the import in an existing `CLAUDE.md`, then `git add` and `git commit -m "Restore Slipway agent workflow" -- AGENTS.md CLAUDE.md` (`CLAUDE.md` only when it exists, and a symlink's target inside the worktree), skipping the commit when nothing changed.
 - **Merge**: see [Merging a feature](#merging-a-feature).

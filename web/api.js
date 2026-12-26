@@ -9,6 +9,13 @@ export const pickFolder = () => window.__TAURI__.dialog.open({ directory: true }
 
 export const listProjects = () => invoke('list_projects');
 export const createProject = (name, description) => invoke('create_project', { name, description });
+// Resolves to the picked .json file's path, or null when the user cancels.
+export const pickImportFile = () => window.__TAURI__.dialog.open({ filters: [{ name: 'JSON', extensions: ['json'] }] });
+// Resolves to the file's text; rejects over 1 MiB or when it is not UTF-8.
+export const readImportFile = path => invoke('read_import_file', { path });
+// project: the resolved plan {name, description, features: [{name, title, description, phases: [{file, name, description, status}]}]}.
+// Resolves to the new project's path.
+export const importProject = project => invoke('import_project', { project });
 export const listFeatures = project => invoke('list_features', { project });
 export const createFeature = (project, name, title, description) => invoke('create_feature', { project, name, title, description });
 export const getFeature = (project, feature) => invoke('get_feature', { project, feature });

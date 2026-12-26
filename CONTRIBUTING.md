@@ -22,6 +22,7 @@ npm run test:ui   # builds the debug app (`tauri build --debug --no-bundle`), th
 npm run test:site   # the product page: a download link for every release asset, every local link and #fragment resolves
 npm run test:phone  # the phone app's route and pairing URL parsing; the phone WASM in Node 22 against slipway-link's test server, skipped until `npm run build:phone`
 npm run test:scripts  # scripts/: set-version.mjs on a temp copy of the manifests
+npm run test:web  # web/import.js: the import file's checks and prompt
 cargo fmt --all -- --check   # formatting, per rustfmt.toml; cargo fmt --all fixes it
 ```
 
@@ -94,7 +95,7 @@ Linux builds run on Ubuntu 22.04: an AppImage runs only on a glibc as new as the
 
 ```
 Cargo.toml             # workspace: crates/*, src-tauri, phone/wasm; profile `phone` for the WASM size
-crates/slipway-core/   # names, phase parsing, validation, scan, atomic write, AGENTS.md instructions and CLAUDE.md import, git create, watcher; no Tauri
+crates/slipway-core/   # names, phase parsing, validation, scan, atomic write, AGENTS.md instructions and CLAUDE.md import, git create, project import, watcher; no Tauri
 crates/slipway-link/   # phone protocol over iroh: frames, pairing ticket, client (native and WASM), server with a Handler; no Tauri
                        # examples/test-server.rs: local relay and fake desktop for the phone WASM test
 phone/wasm/            # slipway-phone: wasm-bindgen wrapper over the slipway-link client; not a default member
@@ -110,6 +111,7 @@ web/index.html         # single page, loaded by the app; no build step
 web/app.js             # UI state, routes, sidebar, board, create forms, terminal view
 web/shared.js          # statuses, h(), markdown(), slugify(), featureStatus(), statusDot(), foldable() (the description's Show more / Show less): shared with the phone app
 web/api.js             # the only module that talks to the backend (invoke, listen, dialog, channels)
+web/import.js          # Import project: the file's JSON Schema, the prompt for an agent, parseImport() (pure, tested in tests/web/)
 web/style.css
 web/vendor/xterm/      # xterm.js and its fit addon, vendored UMD builds; versions in VERSIONS
 web/vendor/marked/     # marked (markdown renderer), vendored UMD build; version in VERSIONS
@@ -118,6 +120,7 @@ tests/ui/              # UI tests over tauri-driver
 tests/phone/           # the phone app's pure parts, and the phone WASM against the test server; node --test
 tests/site/            # the product page's links; node --test
 tests/scripts/         # scripts/; node --test
+tests/web/             # web/import.js; node --test
 scripts/               # set-version.mjs: `npm run version:set X.Y.Z`
 backlog/               # Slipway's own backlog, in its own format
 ```
@@ -149,6 +152,8 @@ The process runs in a PTY in the feature worktree (feature `""`: the project's m
 ### Git
 
 Git runs as the `git` binary without a shell. A new project folder gets `git init -b main` and a first commit `Initialize <Project>` with `backlog/meta.md`. An existing folder of the repos folder is adopted only if `.git` is a folder that git uses for it (not a parent repository), `HEAD` is on `main` (unborn is fine), no merge, cherry-pick, revert or rebase is in progress, and `git status --porcelain --untracked-files=all` is empty; Slipway then commits only `backlog/meta.md` as `Add Slipway backlog`. Anything else is refused with nothing changed (`project exists` if `backlog/meta.md` is already there; also a symlinked folder, and a `backlog/meta.md` of any kind or a `backlog` that is not a folder, checked with `symlink_metadata` so nothing is written through a link), and a failed commit removes only what the call made. A feature is refused if the folder or branch exists, the feature is already merged, or the name is empty, longer than 100 characters or not one line. Merge runs `git -C <repos>/<Project> merge --squash <feature>` and `git commit -m "<feature name>"`, then `git worktree remove <repos>/<Project>-<feature>` and `git branch -D <feature>`. Remove runs `git worktree remove --force <repos>/<Project>-<feature>` and `git branch -D <feature>`. An empty `user.name` makes the project commit fail.
+
+An import (`import.rs`) checks the whole plan before its first write: a valid project name whose folder does not exist (`folder exists`, any kind), valid and unique feature names, feature names and descriptions as for a new feature, and phase files named `<number>-<slug>.md` with unique numbers, one-line names and a known status. It then creates the project and each feature as above and writes the phase files (left uncommitted). If a feature fails, it removes the project folder and every worktree folder the import made, never a folder that existed before, and reports `feature "<name>": <error>; nothing was imported`.
 
 ### Config and window state
 
@@ -185,6 +190,8 @@ Callable from the devtools console with `window.__TAURI__.core.invoke(name, args
 | `terminal_write` | `project, feature, data` | sends input bytes (an array of numbers) to the process; makes the UI the active viewer first, resizing the PTY to its size |
 | `terminal_resize` | `project, feature, cols, rows` | stores the UI's terminal size, and resizes the PTY if the UI is the last active viewer |
 | `create_project` | `name, description` | path of the repo; adopts an existing clean git repo on `main`, error otherwise |
+| `read_import_file` | `path` | the file's text; `file is over 1 MiB`, `not a UTF-8 text file`, or `<path>: <io error>` |
+| `import_project` | `project` | path of the new project made from the resolved plan `{name, description?, features: [{name, title, description, phases?: [{file, name, description?, status}]}]}` (unknown keys are errors), with one worktree per feature and its phase files; checks everything first, and on a later failure removes only the folders it made (see Git) |
 | `list_features` | `project` | open features `[{name, title, description, path, error?, phases: [{status, error}]}]`; `title` is the feature's name, `name` its folder; drops the saved feature, phases and expanded state of features no longer open (merged or removed); sorted by worktree creation time (the `commondir` mtime in `.git/worktrees/<id>/`), oldest first (undated last, ties by name) |
 | `create_feature` | `project, name, title, description` | path of the new worktree, with `# <title>` in `meta.md`, the `AGENTS.md` instructions and the import in an existing `CLAUDE.md`, committed by `add_workflow` as `Add Slipway agent instructions` (only those paths, only when changed; a failure is logged); error if the folder or branch exists, the title is empty, over 100 characters or not one line, or the description is empty |
 | `get_feature` | `project, feature` | open feature with `title`, `open_phase?` (the saved open phase's file), `description_expanded?` (true when its description was left expanded) and `phases: [{file, name, description, status, updated_at, error?}]` in order |

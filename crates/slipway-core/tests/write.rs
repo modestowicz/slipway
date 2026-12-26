@@ -245,3 +245,12 @@ fn only_a_whole_import_line_counts() {
         assert_eq!(read(&r, "CLAUDE.md"), text);
     }
 }
+
+#[test]
+fn phase_text_round_trips() {
+    for description in ["", "Schema\n\nand handlers"] {
+        let p = slipway_core::parse_phase("10-backend.md", &slipway_core::phase_text("done", "Backend", description));
+        assert_eq!(p.error, None);
+        assert_eq!((p.name.as_str(), p.status.as_str(), p.description.as_str()), ("Backend", "done", description));
+    }
+}

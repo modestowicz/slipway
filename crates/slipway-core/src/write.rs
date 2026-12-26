@@ -20,6 +20,15 @@ pub fn meta_text(title: &str, description: &str) -> String {
     format!("# {title}\n\n{}", description.trim())
 }
 
+/// A phase file: the status frontmatter, the `# Name` heading, then the description if any. Read back by `parse_phase`.
+pub fn phase_text(status: &str, name: &str, description: &str) -> String {
+    let mut text = format!("---\nstatus: {status}\n---\n# {}\n", name.trim());
+    if !description.trim().is_empty() {
+        text.push_str(&format!("\n{}\n", description.trim()));
+    }
+    text
+}
+
 /// Marks the start of the Slipway block in `AGENTS.md`, so it is added once.
 const MARKER: &str = "<!-- slipway -->";
 /// Marks its end, so a replacement keeps what follows. Blocks added before it existed run to the end of the file.

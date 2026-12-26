@@ -78,6 +78,26 @@ pub fn create_project(repos: &Path, name: &str, description: &str) -> Result<Pat
         }
         Err(e) => return Err(e.to_string()),
     }
+    init_project(repos, &root, name, description)
+}
+
+/// Like `create_project`, but refuses a folder that exists instead of adopting it, so a caller's cleanup of the
+/// returned folder never removes a repository it did not make.
+pub(crate) fn create_new_project(repos: &Path, name: &str, description: &str) -> Result<PathBuf, String> {
+    if !valid_name(name) {
+        return Err(format!("invalid project name: {name}"));
+    }
+    let root = repos.join(name);
+    match fs::create_dir(&root) {
+        Ok(()) => init_project(repos, &root, name, description),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(format!("folder exists: {}", root.display())),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Initializes the folder `root` that the caller has just created; removes it on failure.
+fn init_project(repos: &Path, root: &Path, name: &str, description: &str) -> Result<PathBuf, String> {
+    let root = root.to_path_buf();
     let result = (|| {
         git(repos, &["init", "-q", "-b", "main", name])?;
         let backlog = root.join("backlog");
@@ -170,13 +190,8 @@ pub fn create_feature(
     description: &str,
 ) -> Result<PathBuf, String> {
     let root = project_root(repos, project, name)?;
+    check_title(title)?;
     let title = title.trim();
-    if title.is_empty()
-        || title.chars().count() > 100
-        || title.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
-    {
-        return Err("feature name must be one line of at most 100 characters".to_string());
-    }
     if description.trim().is_empty() {
         return Err("a feature needs a description".to_string());
     }
@@ -305,6 +320,18 @@ fn project_root(repos: &Path, project: &str, name: &str) -> Result<PathBuf, Stri
         return Err(format!("project not found: {project}"));
     }
     Ok(root)
+}
+
+/// A feature or phase name: one line of at most 100 characters, not empty once trimmed.
+pub(crate) fn check_title(title: &str) -> Result<(), String> {
+    let title = title.trim();
+    if title.is_empty()
+        || title.chars().count() > 100
+        || title.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    {
+        return Err("feature name must be one line of at most 100 characters".to_string());
+    }
+    Ok(())
 }
 
 /// `git -C <repos>/<project> merge --squash <name>` and `git commit -m <title>`, once every phase is `done` and both

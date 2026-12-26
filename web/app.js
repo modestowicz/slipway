@@ -1,5 +1,6 @@
 import * as api from './api.js';
 import { STATUSES, LABELS, h, markdown, slugify, featureStatus, statusDot, mergeBlocker, foldable } from './shared.js';
+import { PROMPT, parseImport } from './import.js';
 
 const $ = id => document.getElementById(id);
 
@@ -287,6 +288,95 @@ function openCreate(kind) {
     path && h('div', { class: 'field' }, h('span', {}, 'Worktree'), path),
     h('label', {}, h('span', {}, isFeature ? 'Description and plan' : 'Description (optional)'), description),
     error,
+    h('div', { class: 'actions' },
+      h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'),
+      submit));
+  dialog.replaceChildren(form);
+  dialog.showModal();
+}
+
+// Import project: the prompt for an agent to copy, then a picked .json file checked, previewed and imported.
+function openImport() {
+  const prompt = h('textarea', { class: 'mono import-prompt', rows: 12, readOnly: true, value: PROMPT, 'aria-label': 'Prompt' });
+  const copy = h('button', { type: 'button' }, 'Copy prompt');
+  const choose = h('button', { type: 'button' }, 'Choose file…');
+  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const preview = h('div', { class: 'field import-preview', hidden: true });
+  const submit = h('button', { type: 'submit', class: 'primary', disabled: true }, 'Import');
+  const dialog = $('create');
+  let plan = null;
+  let copyTimer;
+
+  const showErrors = lines => {
+    plan = null;
+    submit.disabled = true;
+    preview.hidden = true;
+    error.textContent = lines.join('\n');
+    error.hidden = false;
+  };
+
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(PROMPT);
+    } catch {
+      prompt.select();
+      document.execCommand('copy');
+    }
+    copy.textContent = 'Copied';
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => { copy.textContent = 'Copy prompt'; }, 2000);
+  });
+
+  choose.addEventListener('click', async () => {
+    let text;
+    try {
+      const path = await api.pickImportFile();
+      if (!path) return;
+      text = await api.readImportFile(path);
+    } catch (err) {
+      return showErrors([message(err)]);
+    }
+    const result = parseImport(text);
+    if (result.errors.length) return showErrors(result.errors);
+    plan = result.plan;
+    error.hidden = true;
+    const count = n => `${n} ${n === 1 ? 'phase' : 'phases'}`;
+    preview.replaceChildren(h('span', {}, 'Project'), h('code', { class: 'path' }, repoPath(plan.name)),
+      h('ul', { class: 'import-features' }, plan.features.map(f => h('li', {},
+        h('strong', {}, f.title), h('small', {}, count(f.phases.length)), h('code', {}, worktreePath(plan.name, f.name))))));
+    preview.hidden = false;
+    submit.disabled = false;
+  });
+
+  async function run(e) {
+    e.preventDefault();
+    if (!plan) return;
+    error.hidden = true;
+    submit.disabled = true;
+    choose.disabled = true;
+    try {
+      await api.importProject(plan);
+      // The user may have dismissed this form and opened another one meanwhile: leave that one alone.
+      if (!form.isConnected) return load();
+      dialog.close();
+      go(projectHash(plan.name));
+    } catch (err) {
+      if (!form.isConnected) return showError(message(err));
+      error.textContent = message(err);
+      error.hidden = false;
+      submit.disabled = false;
+    } finally {
+      choose.disabled = false;
+    }
+  }
+
+  const form = h('form', { class: 'create import', onsubmit: run },
+    h('h2', {}, 'Import project'),
+    h('p', { class: 'hint' }, 'Give this prompt to your agent with a description of the project, then choose the .json file it writes. Slipway creates the project and its features.'),
+    prompt,
+    h('div', { class: 'import-buttons' }, copy, choose),
+    error,
+    preview,
     h('div', { class: 'actions' },
       h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'),
       submit));
@@ -632,6 +722,7 @@ function renderHeader() {
   select.value = state.project?.name ?? '';
   select.disabled = !state.project;
   $('new-project').hidden = !state.repoDir;
+  $('import-project').hidden = !state.repoDir;
   $('phone').hidden = !state.repoDir;
 }
 
@@ -670,7 +761,10 @@ function renderMain() {
       h('button', { type: 'button', class: 'primary', onclick: pickRepoDir }, 'Choose repos folder')));
   }
   if (!project) {
-    return $('content').replaceChildren(h('div', { class: 'empty' }, h('p', {}, `No projects in ${repoDir}.`)));
+    return $('content').replaceChildren(h('div', { class: 'empty' }, h('p', {}, `No projects in ${repoDir}.`),
+      h('div', { class: 'import-buttons' },
+        h('button', { type: 'button', class: 'primary', onclick: () => openCreate('project') }, 'New project'),
+        h('button', { type: 'button', onclick: openImport }, 'Import project'))));
   }
   $('content').replaceChildren(...(state.main ? renderMainTerminal() : renderBoard()));
 }
@@ -828,6 +922,7 @@ function renderCard(phase) {
 
 $('project-select').addEventListener('change', e => go(projectHash(e.target.value)));
 $('new-project').addEventListener('click', () => openCreate('project'));
+$('import-project').addEventListener('click', openImport);
 $('preferences').addEventListener('click', () => openPreferences());
 // Capture phase: the focused terminal would take the key otherwise.
 addEventListener('keydown', e => {
