@@ -218,6 +218,12 @@ code.path { align-self: flex-start; padding: 3px 8px; border-radius: 6px; backgr
   background: var(--bg);
 }
 .xterm-box { flex: 1; min-height: 0; padding: 4px; border-radius: var(--radius); background: #000; overflow: hidden; }
+/* The viewport under the screen gets the touch, so it scrolls natively with momentum. */
+.xterm-box .xterm-screen { pointer-events: none; }
+/* The textarea stays a target, for paste from a long press or a right-click. */
+.xterm-box .xterm-helpers { pointer-events: auto; }
+/* A swipe past the end does not move the page or pull to refresh. */
+.xterm-box .xterm-viewport { overscroll-behavior: contain; }
 .keys { display: flex; gap: 4px; overflow-x: auto; padding-bottom: env(safe-area-inset-bottom); }
 .keys button { flex: 1 0 auto; min-width: 40px; padding: 8px 6px; font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 14px; }
 

@@ -674,6 +674,16 @@ function renderTerminal({ project, feature }) {
     xterm.onBinary(data => send(Uint8Array.from(data, c => c.charCodeAt(0) & 0xff)));
     xterm.onResize(({ cols, rows }) => t.handle?.resize(cols, rows).catch(() => {}));
     const el = h('div', { class: 'xterm-box' });
+    // xterm's own touch handlers scroll in JS without momentum and do nothing while mouse tracking is on.
+    // The alternate buffer (less, vim) has no scrollback: a swipe there goes to xterm as a wheel, which it sends to the program.
+    let touchY;
+    el.addEventListener('touchstart', e => { e.stopPropagation(); touchY = e.touches[0].clientY; }, { capture: true, passive: true });
+    el.addEventListener('touchmove', e => {
+      e.stopPropagation();
+      const { clientX, clientY } = e.touches[0];
+      if (xterm.buffer.active.type === 'alternate') xterm.element.dispatchEvent(new WheelEvent('wheel', { deltaY: touchY - clientY, clientX, clientY, bubbles: true, cancelable: true }));
+      touchY = clientY;
+    }, { capture: true, passive: true });
     // The key buttons keep the focus in the terminal, so the on-screen keyboard stays open.
     const keys = h('div', { class: 'keys' }, KEYS.map(([label, seq]) => h('button', { type: 'button',
       onpointerdown: e => e.preventDefault(),
